@@ -31,7 +31,7 @@ SQLCipher for storage, the OS keychain for keys.
 | Native notifications with **Done** and **Snooze 1 hour** that work from the notification | `src-tauri/src/notify.rs`: WinRT toast buttons on Windows, notify-rust actions on Linux/macOS |
 | Idle memory < 200 MB, CPU near 0 | [Measured below](#memory-and-cpu-measured) |
 | Pairing, encrypted sync, conflict handling | Settings → *Devices*. [DESIGN.md](DESIGN.md) §4 to §6, tests in `db.rs` and `sync.rs` |
-| Installers for Windows + Linux/macOS | `npm run desktop:build` locally (Windows: NSIS `.exe` + `.msi`); CI workflow builds Linux (`.deb`, `.AppImage`) and macOS (`.dmg`), see [below](#installers) |
+| Installers for Windows + Linux/macOS | `npm run desktop:build` locally (Windows: NSIS `.exe` + `.msi`); GitHub Actions builds Linux (`.deb`, `.AppImage`) and macOS (`.dmg`), all three green, see [below](#installers) |
 | ≥ 40 test messages including Hinglish | `testdata/`: 43-line WhatsApp group chat + 9 emails, 24 hand-labelled promises |
 
 Other things it does: live **Gmail** and a **Telegram bot** that feed new messages to the same extractor,
@@ -84,7 +84,7 @@ $env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
 | Linux | `npm run desktop:build` on Ubuntu 22.04+ (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`) or the CI workflow | `.deb`, `.AppImage` |
 | macOS | `npm run desktop:build` on a Mac, or the CI workflow | `.dmg` (unsigned: right-click → Open the first time) |
 
-`.github/workflows/build.yml` builds all three on GitHub Actions and attaches them to the run.
+`.github/workflows/build.yml` runs the tests and the extractor score on Ubuntu, then builds the installers on GitHub Actions and attaches them to the run: Windows and Linux on every push, macOS on tags or when started by hand. All three built green in [this run](https://github.com/LostRunes/ora-tray/actions/runs/47584172264) (`ora-tray-Windows`, `ora-tray-Linux` with the `.deb` and `.AppImage`, `ora-tray-macOS` with the `.dmg`). Pushing a `v*` tag also attaches them to a draft GitHub release.
 
 ## Architecture
 
