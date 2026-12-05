@@ -1,5 +1,5 @@
 {
-  "name": "ora-desktop",
+  "name": "ora-tray",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,16 +9,18 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "test": "tsx src/parse.test.ts"
+    "test": "tsx --test src/parse.test.ts src/extract/rules.test.ts src/importers/importers.test.ts",
+    "eval": "tsx scripts/eval-extractor.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.2",
-    "@tauri-apps/plugin-notification": "^2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.1",
+    "@types/node": "^20.19.43",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.1.2",

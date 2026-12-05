@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may only call Ora's own commands and listen to events. No fs, shell or SQL access from the webview.",
-  "windows": ["main"],
+  "description": "Ora's windows may only call Ora's own commands and listen to events. No fs, shell, dialog or SQL access from the webview: file picking happens in Rust.",
+  "windows": ["main", "panel", "capture"],
   "permissions": ["core:default"]
 }

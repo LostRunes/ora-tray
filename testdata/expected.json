@@ -1,0 +1,30 @@
+{
+  "_about": "Hand labels for testdata/. One entry per real promise. 'match' is a piece of the message it comes from; 'due' is local time in Asia/Kolkata (date-only comparison in the eval, time shown for reference). The user is Ananya Rao. Everything not listed here is NOT a promise (traps: 'I'll try', 'someone should', sarcasm, a promise made for someone else, a cancellation, a forwarded/quoted promise, a newsletter).",
+  "me": ["Ananya Rao", "Ananya Rao <ananya.rao@example.com>"],
+  "promises": [
+    { "file": "whatsapp_chat.txt", "match": "I'll send the deck to Yash by Friday 5pm", "direction": "i_owe", "person": "Yash", "due": "2026-12-04 17:00" },
+    { "file": "whatsapp_chat.txt", "match": "Pricing page ka review kal tak kar dungi", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-02 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "I'll book conference room B", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-04 15:00" },
+    { "file": "whatsapp_chat.txt", "match": "Sure, kal subah bhej dungi", "direction": "i_owe", "person": "Yash", "due": "2026-12-02 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "Haan bhej dunga, Thursday tak", "direction": "owed_to_me", "person": "Rohit", "due": "2026-12-03 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "6 baje tak share kar dungi", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-02 18:00" },
+    { "file": "whatsapp_chat.txt", "match": "Thursday nahi, Monday tak pakka bhej dunga", "direction": "owed_to_me", "person": "Rohit", "due": "2026-12-07 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "Will also add the competitor slide", "direction": "i_owe", "person": "Yash", "due": null },
+    { "file": "whatsapp_chat.txt", "match": "I'll call the CA tomorrow morning", "direction": "owed_to_me", "person": "Rohit", "due": "2026-12-04 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "record karke kal subah tak bhej dungi", "direction": "i_owe", "person": "Yash", "due": "2026-12-04 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "I'll share the launch checklist with you in 2 hours", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-04 11:20" },
+    { "file": "whatsapp_chat.txt", "match": "Yash please confirm the investor list by Monday", "direction": "owed_to_me", "person": "Yash", "due": "2026-12-07 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "we'll plan the offsite", "direction": "owed_to_me", "person": "Yash", "due": "2026-12-07 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "kal ka standup main le lungi", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-06 09:00" },
+    { "file": "whatsapp_chat.txt", "match": "I will send you the notes after", "direction": "i_owe", "person": "Priya", "due": null },
+    { "file": "whatsapp_chat.txt", "match": "I'll make the venue shortlist by Wednesday evening", "direction": "i_owe", "person": "Yash", "due": "2026-12-09 18:00" },
+    { "file": "01-contract-draft.eml", "match": "I'll send the signed contract by Thursday", "direction": "owed_to_me", "person": "Neha", "due": "2026-12-03 09:00" },
+    { "file": "01-contract-draft.eml", "match": "Could you share the updated SOW by tomorrow EOD", "direction": "i_owe", "person": "Neha", "due": "2026-12-02 18:00" },
+    { "file": "02-re-contract-draft.eml", "match": "loop in our legal team on Friday", "direction": "i_owe", "person": "Neha", "due": "2026-12-04 09:00" },
+    { "file": "03-laptop-order.eml", "match": "We will deliver the 5 laptops by next Monday", "direction": "owed_to_me", "person": "Karan", "due": "2026-12-07 09:00" },
+    { "file": "04-checklist-hinglish.eml", "match": "parso tak schedule kar dungi", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-06 09:00" },
+    { "file": "05-investor-update.eml", "match": "I'll draft the investor update email by Monday 11am", "direction": "i_owe", "person": "Yash", "due": "2026-12-07 11:00" },
+    { "file": "08-invoice-delay.eml", "match": "Will send it by Monday EOD", "direction": "owed_to_me", "person": "Rohit", "due": "2026-12-07 18:00" },
+    { "file": "09-social-calendar.eml", "match": "can you send me the final social calendar by Tuesday", "direction": "owed_to_me", "person": "Priya", "due": "2026-12-08 09:00" }
+  ]
+}

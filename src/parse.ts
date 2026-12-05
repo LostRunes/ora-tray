@@ -1,26 +1,33 @@
-// Natural-language helpers. All of this runs on the device; nothing is sent anywhere.
+// Date and quick-capture parsing. Runs on the device; nothing is sent anywhere.
 //
-// * parseQuickAdd: "Send Yash the deck by Friday 6pm"  ->  title, person, due time
-// * extractCommitments: finds promises in a pasted chat or email (rule-based demo
-//   of the connector "extractor"; production would use an on-device or paid
-//   no-training model, with the user approving each item)
-// * askOra: answers "What do I owe Srushti?" style questions from local data
+// * parseWhen("send the deck by Friday 5pm", now) -> { at: Fri 17:00 local, rest: "send the deck" }
+// * parseQuickAdd("Send the deck to Yash by Friday 5pm") -> title, person "Yash", due Fri 17:00
+//
+// Hand-written rules, no library. What they get wrong is listed in docs/PARSER_LIMITS.md.
 
-import type { Commitment, CommitmentInput, Direction, Source } from "./types";
+import type { CommitmentInput, Direction } from "./types";
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const WD_RE = "(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|urday|sday)?";
 
-function atTime(base: Date, h: number, m = 0): number {
-  const d = new Date(base);
+function atTime(dayStart: number, h: number, m = 0): number {
+  const d = new Date(dayStart);
   d.setHours(h, m, 0, 0);
   return d.getTime();
 }
 
-function startOfDay(t: number): number {
+export function startOfDay(t: number): number {
   const d = new Date(t);
   d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Calendar-day arithmetic (DST-safe, unlike adding 24h). */
+function addDays(dayStart: number, n: number): number {
+  const d = new Date(dayStart);
+  d.setDate(d.getDate() + n);
   return d.getTime();
 }
 
@@ -35,7 +42,10 @@ export interface When {
   rest: string;
 }
 
-/** Finds a due time in free text. Dates without a time default to 9 AM (tonight = 8 PM). */
+/**
+ * Finds a due time in free text, relative to `now` (for imports: the message's own time).
+ * Dates without a time: 9 AM; tonight / aaj raat: 8 PM; EOD / today: 6 PM; end of week: Fri 5 PM.
+ */
 export function parseWhen(text: string, now = Date.now()): When {
   let rest = ` ${text} `;
   let day: number | null = null; // start of the day, local time
@@ -49,16 +59,21 @@ export function parseWhen(text: string, now = Date.now()): When {
     return m;
   };
 
+  // "Friday nahi, Monday tak" / "not Friday, Monday": the first date was rejected, drop it.
+  take(new RegExp(`\\b(?:${WD_RE}|kal|aaj|tomorrow|today)\\s+nahi\\b[,;]?`, "i"));
+  take(new RegExp(`\\bnot\\s+(?:${WD_RE}|tomorrow|today)\\s*[,;]`, "i"));
+
   let m: RegExpMatchArray | null;
-  if ((m = take(/\bin\s+(\d+|an?|half an)\s*(min(?:ute)?s?|hours?|hrs?|days?|weeks?)\b/i))) {
+  if ((m = take(/\b(?:in|within)\s+(\d+|an?|half an)\s*(min(?:ute)?s?|hours?|hrs?|ghante|days?|din|weeks?)\b/i))) {
     const n = m[1].startsWith("half") ? 0.5 : /^an?$/i.test(m[1]) ? 1 : Number(m[1]);
     const unit = m[2].toLowerCase();
-    const ms = unit.startsWith("min") ? 60_000 : unit.startsWith("h") ? 3_600_000 : unit.startsWith("d") ? DAY : 7 * DAY;
+    const ms = unit.startsWith("min") ? 60_000 : /^(h|g)/.test(unit) ? HOUR : /^(d)/.test(unit) ? DAY : 7 * DAY;
     relative = now + n * ms;
   }
 
-  // time of day: 6pm, 6:30 pm, 18:00, at 6, noon
-  if ((m = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i))) {
+  // Time of day: 5pm, 5:30 pm, 17:00, at 6, noon, "shaam 5 baje", "5 baje"
+  const partOfDay = rest.match(/\b(subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\b/i)?.[1]?.toLowerCase();
+  if ((m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i))) {
     hour = (Number(m[1]) % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0);
     minute = Number(m[2] ?? 0);
   } else if ((m = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) {
@@ -66,78 +81,101 @@ export function parseWhen(text: string, now = Date.now()): When {
     minute = Number(m[2]);
   } else if ((m = take(/\b(?:at\s+)?noon\b/i))) {
     hour = 12;
-  } else if ((m = take(/\bat\s+(\d{1,2})\b/i))) {
+  } else if ((m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*baje\b/i)) || (m = take(/\bat\s+(\d{1,2})\b/i))) {
     const h = Number(m[1]);
-    hour = h >= 1 && h <= 7 ? h + 12 : h; // "at 6" means 6 PM
+    minute = Number(m[2] ?? 0);
+    const pm = partOfDay ? /shaam|sham|evening|raat|night|dopahar|afternoon/.test(partOfDay) : h >= 1 && h <= 7;
+    hour = pm && h < 12 ? h + 12 : h; // "at 6" / "6 baje" means 6 PM; "subah 6 baje" 6 AM
   }
 
   const today = startOfDay(now);
-  if ((m = take(/\b(?:by\s+|before\s+)?(tonight|this evening)\b/i))) {
+  const tod = (fallback: number) => {
+    if (hour !== null) return;
+    hour = partOfDay
+      ? ({ subah: 9, morning: 9, dopahar: 14, afternoon: 14, shaam: 18, sham: 18, evening: 18, raat: 20, night: 20 } as Record<string, number>)[partOfDay]
+      : fallback;
+  };
+
+  // "EOD" sets the time; the day comes from another word ("tomorrow EOD", "Monday EOD") or is today.
+  const eod = take(/\b(?:by\s+|before\s+)?(?:end of (?:the )?day|eod)(?:\s+tak)?\b/i);
+  if (eod && hour === null) hour = 18;
+
+  if ((m = take(/\b(?:by\s+|before\s+)?(?:tonight|this evening|aaj raat)(?:\s+tak)?\b/i))) {
     day = today;
     if (hour === null) hour = 20;
-  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:end of (?:the )?day|eod|today)\b/i))) {
+  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:today|aaj)(?:\s+tak)?\b/i))) {
     day = today;
-    if (hour === null) hour = m[0].toLowerCase().includes("today") ? 18 : 18;
-  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:tomorrow|tmrw|tmr)(?:\s+(morning|evening|night))?\b/i))) {
-    day = today + DAY;
-    if (hour === null) hour = m[1] ? ({ morning: 9, evening: 18, night: 20 } as Record<string, number>)[m[1].toLowerCase()] : 9;
-  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:next week|end of (?:the )?week|eow)\b/i))) {
-    const d = new Date(today);
-    const isEnd = /end|eow/i.test(m[0]);
-    const target = isEnd ? 5 : 1; // Friday or Monday
-    let add = (target - d.getDay() + 7) % 7;
-    if (add === 0 || !isEnd) add = add === 0 ? 7 : add;
-    day = today + add * DAY;
-    if (hour === null) hour = isEnd ? 17 : 9;
-  } else if ((m = take(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+|this\\s+|next\\s+)?${WD_RE}\\b`, "i")))) {
+    tod(18);
+  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:day after tomorrow|parso|parson)(?:\s+tak)?\b/i))) {
+    day = addDays(today, 2);
+    tod(9);
+  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:tomorrow|tmrw|tmr|kal)(?:\s+tak)?\b/i))) {
+    // "kal" also means "yesterday"; in a promise it is almost always tomorrow (see PARSER_LIMITS.md)
+    day = addDays(today, 1);
+    tod(9);
+  } else if ((m = take(/\b(?:by\s+|before\s+)?(?:next week|agle hafte|end of (?:the )?week|eow|is hafte)(?:\s+tak)?\b/i))) {
+    const isEnd = /end|eow|is hafte/i.test(m[0]);
+    const cur = new Date(today).getDay();
+    let add = isEnd ? (5 - cur + 7) % 7 : (1 - cur + 7) % 7; // Friday, or next Monday
+    if (add === 0 && !isEnd) add = 7;
+    day = addDays(today, add);
+    tod(isEnd ? 17 : 9);
+  } else if ((m = take(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+|this\\s+|next\\s+|coming\\s+)?${WD_RE}(?:\\s+tak|\\s+ko)?\\b`, "i")))) {
     const target = weekdayIndex(m[1]);
     const cur = new Date(today).getDay();
     let add = (target - cur + 7) % 7;
-    if (add === 0) add = 7;
-    if (/^\s*next\s/i.test(m[0]) && add < 7) add += 7;
-    day = today + add * DAY;
-    if (hour === null) hour = 9;
+    tod(9);
+    // Same weekday as today: today if that time is still ahead, otherwise next week.
+    if (add === 0 && atTime(today, hour!, minute) <= now) add = 7;
+    if (/^\s*next\s/i.test(m[0]) && add < 7) add += 7; // "next Friday" = the one after this week's
+    day = addDays(today, add);
   }
 
+  if (eod && day === null) day = today;
   let at: number | null = relative;
   if (at === null && (day !== null || hour !== null)) {
-    const base = new Date(day ?? today);
-    at = atTime(base, hour ?? 9, minute);
-    if (day === null && at <= now) at += DAY; // "at 6pm" when it's already 7pm -> tomorrow
+    at = atTime(day ?? today, hour ?? 9, minute);
+    if (day === null && at <= now) at = atTime(addDays(today, 1), hour ?? 9, minute); // "at 6pm" when it's 7pm -> tomorrow
   }
+  // "tomorrow morning", "kal subah": the part of day was used for the time, so drop it from the text
+  if (partOfDay && at !== null) rest = rest.replace(new RegExp(`\\b${partOfDay}\\b`, "i"), " ");
+  rest = rest.replace(/\s+tak\b/gi, " ");
   return { at, rest: rest.replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").trim() };
 }
 
+const NOT_NAMES = new Set(["The", "A", "An", "My", "Our", "Them", "Him", "Her", "Me", "You", "Everyone", "Team", "All", "It", "This", "That"]);
 const PERSON_VERBS =
   /\b(?:send|reply to|respond to|call|email|mail|text|message|ping|tell|ask|pay|meet|thank|remind|follow up with|get back to|share with|invite|introduce)\s+([A-Z][a-z]+)\b/;
 
+/** The person a promise is for: "@yash", "call Priya", "... to Yash", "... for Rohit". */
 export function guessPerson(text: string): string {
   const at = text.match(/@([A-Za-z][\w-]*)/);
   if (at) return cap(at[1]);
   const m = text.replace(/^\s*[A-Z]/, (c) => c.toLowerCase()).match(PERSON_VERBS);
-  if (m && !["The", "A", "An", "My", "Our", "Them", "Him", "Her"].includes(m[1])) return m[1];
-  const w = text.match(/\b(?:with|to|for|from)\s+([A-Z][a-z]+)\b/);
-  if (w && !WEEKDAYS.includes(w[1].toLowerCase()) && !["Monday", "The"].includes(w[1])) return w[1];
+  if (m && !NOT_NAMES.has(m[1])) return m[1];
+  for (const w of text.matchAll(/\b(?:with|to|for|from)\s+([A-Z][a-z]+)\b/g)) {
+    if (!NOT_NAMES.has(w[1]) && weekdayIndex(w[1]) < 0) return w[1];
+  }
   return "";
 }
 
-function cap(s: string): string {
+export function cap(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-function tidyTitle(s: string): string {
+export function tidyTitle(s: string): string {
   let t = s.replace(/@(\w+)/g, "$1").replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:!-]+$/g, "");
-  t = t.replace(/^(?:also|just|definitely|quickly|then)\s+/i, "");
-  // drop prepositions left dangling after the date words were removed ("book the room for")
+  t = t.replace(/^(?:also|just|definitely|quickly|then|sure|ok|okay|haan|ha)[,\s]+/i, "");
+  // drop words left dangling after the date words were removed ("book the room for")
   let prev = "";
   while (prev !== t) {
     prev = t;
-    t = t.replace(/\s+(?:by|on|at|before|for|until|this|next)$/i, "").replace(/[\s,.;:!-]+$/, "");
+    t = t.replace(/\s+(?:by|on|at|before|for|until|till|this|next|ko|se)$/i, "").replace(/[\s,.;:!-]+$/, "");
   }
   return cap(t);
 }
 
-/** Quick-add bar. "Yash owes me feedback by Friday" is recognised as owed to me. */
+/** Quick capture. "Yash owes me feedback by Friday" is recognised as owed to me. */
 export function parseQuickAdd(text: string, now = Date.now()): CommitmentInput {
   const { at, rest } = parseWhen(text, now);
   let direction: Direction = "i_owe";
@@ -163,205 +201,12 @@ export function parseQuickAdd(text: string, now = Date.now()): CommitmentInput {
     source: "manual",
     direction,
     dueAt: at,
-    remindAt: at === null ? null : Math.max(now + 60_000, at - 30 * 60_000),
+    remindAt: reminderFor(at, now),
+    sourceRef: "",
   };
 }
 
-// ------------------------------------------------------------------ extractor
-
-const PROMISE =
-  /\b(?:i['’]?ll make sure to|i['’]ll|i will|we['’]ll|we will|i can|let me|i'?m going to|im going to|i am going to|i'?m gonna|im gonna|i shall|i promise to|i commit to|sure,? i'?ll)\s+(.+)/i;
-const ME = /^(me|you|i)$/i;
-// Requests: "can you / please / make sure you ..." or an instruction that carries a deadline
-// ("Fill the review report by 7pm today"). Asked by me => I'm waiting on them; asked of me => I owe it.
-const REQUEST =
-  /^(?:(?:hey|hi|hello|dear|ok|okay|so|and|also)(?: [A-Za-z]+)?[,\s]+)?(?:(?:can|could|would|will) (?:you|u)(?: please)?|please|pls|plz|kindly|make sure (?:you |to )?|(?:you )?(?:need|have) to|(?:i )?need you to|remember to|don'?t forget to)\s+(.+)/i;
-const DEADLINE = /\b(?:by|before|until|till|no later than|eod|end of (?:the )?day|asap|today|tonight|tomorrow)\b/i;
-const NOT_A_TASK = /^(?:i|we|it|this|that|these|those|there|here|thanks|thank|hope|hi|hello|dear|great|good|sorry|regards|best|the meeting|our|my|your)\b/i;
-
-export interface Found extends CommitmentInput {
-  quote: string;
-}
-
-/**
- * Finds promises in pasted text.
- * Chats look like "Yash: can you send the deck?" / "Me: sure, I'll send it tonight".
- * Emails are treated as written by me; the greeting ("Hi Srushti,") names the person.
- */
-export function extractCommitments(text: string, source: Source, now = Date.now(), counterpartHint = ""): Found[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const speakers = new Set<string>();
-  const parsed = lines.map((l) => {
-    const m = l.match(/^(?:\[[^\]]*\]\s*)?([A-Za-z][\w .'-]{0,24}?):\s+(.*)$/);
-    if (m && !/^(subject|from|to|cc|re|date)$/i.test(m[1])) {
-      speakers.add(m[1].trim());
-      return { who: m[1].trim(), say: m[2] };
-    }
-    return { who: "Me", say: l };
-  });
-  const others = [...speakers].filter((s) => !ME.test(s));
-  const greeting = text.match(/^\s*(?:hi|hey|hello|dear)\s+([A-Z][a-z]+)/im);
-  const counterpart = counterpartHint || others[0] || (greeting ? greeting[1] : "");
-
-  const out: Found[] = [];
-  const requests: Found[] = [];
-  for (const { who, say } of parsed) {
-    for (const sentence of say.split(/(?<=[.!?])\s+/)) {
-      const m = sentence.match(PROMISE);
-      if (!m) {
-        const r = findRequest(sentence, who, counterpart, source, now);
-        if (r) requests.push(r);
-        continue;
-      }
-      const mine = ME.test(who);
-      const person = mine ? counterpart : who;
-      let body = m[1].replace(/[.!?]+$/, "");
-      if (/^(do|do it|do that|try)$/i.test(body.trim())) continue;
-      const { at, rest } = parseWhen(body, now);
-      body = rest;
-      if (mine && person) body = body.replace(/\b(you|u)\b/i, person);
-      if (!mine) body = body.replace(/\b(you|u)\b/i, "me");
-      const title = tidyTitle(body);
-      if (title.length < 3) continue;
-      out.push({
-        title,
-        notes: `"${sentence.trim()}" (${who})`,
-        person,
-        source,
-        direction: mine ? "i_owe" : "owed_to_me",
-        dueAt: at,
-        remindAt: at === null ? null : Math.max(now + 60_000, at - 60 * 60_000),
-        quote: sentence.trim(),
-      });
-    }
-  }
-  // Requests I made always count (I'm waiting on them). Requests made of me only count when
-  // nobody promised anything in the text, so "Yash: can you…" + "Me: sure, I'll…" stays one item.
-  const promised = out.length > 0;
-  for (const r of requests) {
-    if (r.direction === "i_owe" && promised) continue;
-    out.push(r);
-  }
-  // the email subject often repeats the body: keep one item per title
-  const seen = new Set<string>();
-  return out.filter((f) => {
-    const k = f.title.toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
-function findRequest(sentence: string, who: string, counterpart: string, source: Source, now: number): Found | null {
-  const s = sentence.trim().replace(/[.!?]+$/, "");
-  let body: string;
-  const m = s.match(REQUEST);
-  if (m) body = m[1];
-  else if (DEADLINE.test(s) && !NOT_A_TASK.test(s) && /^[A-Za-z]/.test(s) && s.split(/\s+/).length >= 3) body = s;
-  else return null;
-  const { at, rest } = parseWhen(body, now);
-  if (!m && at === null) return null; // a bare instruction needs a real date/time to count
-  const mine = ME.test(who);
-  const person = mine ? counterpart : who;
-  let text = rest;
-  if (!mine) text = text.replace(/\b(you|u)\b/i, "me").replace(/\byour\b/i, "my");
-  const title = tidyTitle(text);
-  if (title.length < 3) return null;
-  return {
-    title,
-    notes: `"${sentence.trim()}" (${who})`,
-    person,
-    source,
-    direction: mine ? "owed_to_me" : "i_owe",
-    dueAt: at,
-    remindAt: at === null ? null : Math.max(now + 60_000, at - 60 * 60_000),
-    quote: sentence.trim(),
-  };
-}
-
-// ------------------------------------------------------------------ Ask Ora
-
-export interface Answer {
-  text: string;
-  items: Commitment[];
-  /** true when no rule matched and the caller should fall back to full-text search */
-  fallback?: boolean;
-}
-
-function list(n: number, one: string, many: string) {
-  return n === 1 ? `1 ${one}` : `${n} ${many}`;
-}
-
-export function askOra(q: string, items: Commitment[], now = Date.now()): Answer {
-  const open = items.filter((c) => c.status === "open" && !c.deleted);
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  let m: RegExpMatchArray | null;
-
-  if ((m = q.match(/what (?:do|did) i (?:owe|promise(?: to)?)\s+([a-z]+)/i))) {
-    const r = open.filter((c) => c.direction === "i_owe" && same(c.person, m![1]));
-    return { text: r.length ? `You owe ${cap(m[1])} ${list(r.length, "thing", "things")}.` : `You don't owe ${cap(m[1])} anything right now.`, items: r };
-  }
-  if ((m = q.match(/what (?:does|did) ([a-z]+) owe me|(?:waiting|wait) (?:on|for) ([a-z]+)|what (?:is|has) ([a-z]+) promised/i))) {
-    const who = m[1] ?? m[2] ?? m[3];
-    const r = open.filter((c) => c.direction === "owed_to_me" && same(c.person, who));
-    return { text: r.length ? `${cap(who)} owes you ${list(r.length, "thing", "things")}.` : `${cap(who)} doesn't owe you anything right now.`, items: r };
-  }
-  if (/overdue|late|missed/i.test(q)) {
-    const r = open.filter((c) => c.dueAt !== null && c.dueAt < now);
-    return { text: r.length ? `${list(r.length, "thing is", "things are")} overdue.` : "Nothing is overdue.", items: r };
-  }
-  const window = /today|tonight/i.test(q) ? 1 : /tomorrow/i.test(q) ? 2 : /this week|week/i.test(q) ? 7 : 0;
-  if (window) {
-    const end = startOfDay(now) + window * DAY;
-    const start = /tomorrow/i.test(q) ? startOfDay(now) + DAY : startOfDay(now);
-    const r = open.filter((c) => c.dueAt !== null && c.dueAt < end && c.dueAt >= start);
-    const label = window === 1 ? "today" : window === 2 ? "tomorrow" : "this week";
-    return { text: r.length ? `${list(r.length, "thing is", "things are")} due ${label}.` : `Nothing is due ${label}.`, items: r };
-  }
-  if (/who (?:do i owe|am i waiting)/i.test(q)) {
-    const dir = /waiting/i.test(q) ? "owed_to_me" : "i_owe";
-    const r = open.filter((c) => c.direction === dir && c.person);
-    const names = [...new Set(r.map((c) => c.person))];
-    return { text: names.length ? names.join(", ") : "Nobody.", items: r };
-  }
-  return { text: "", items: [], fallback: true };
-}
-
-// ------------------------------------------------------------------ real email (Gmail connector)
-
-export interface Mail {
-  id: string;
-  fromName: string;
-  fromEmail: string;
-  toName: string;
-  toEmail: string;
-  subject: string;
-  body: string;
-  fromMe: boolean;
-}
-
-function firstName(name: string): string {
-  const n = name.trim().split(/[\s.@_]+/)[0] ?? "";
-  return cap(n.toLowerCase());
-}
-
-/**
- * Promises in an email. If I sent it, I owe the recipient; if they sent it, they owe me.
- * Signature lines and the quoted thread are already removed by the Rust side.
- */
-export function extractFromEmail(m: Mail, now = Date.now()): Found[] {
-  const person = firstName(m.fromMe ? m.toName || m.toEmail : m.fromName || m.fromEmail);
-  const text = `${m.subject}.\n${m.body}`;
-  const speaker = m.fromMe ? "Me" : person || "Them";
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !/^(thanks|best|regards|cheers|sent from)/i.test(l))
-    .map((l) => `${speaker}: ${l.replace(/^[A-Za-z][\w .'-]{0,24}?:\s+/, "")}`)
-    .join("\n");
-  return extractCommitments(lines, "gmail", now, person).map((f) => ({
-    ...f,
-    person: f.person || person,
-    notes: `Email "${m.subject}" ${m.fromMe ? "to" : "from"} ${m.fromMe ? m.toEmail : m.fromEmail}: ${f.quote}`,
-  }));
+/** Remind at the due time itself (the brief: "when a promise is due"), never in the past. */
+export function reminderFor(dueAt: number | null, now = Date.now()): number | null {
+  return dueAt === null ? null : Math.max(now + 60_000, dueAt);
 }

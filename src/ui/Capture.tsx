@@ -1,0 +1,73 @@
+// The one-line quick capture box. The global hotkey (Ctrl+Shift+Space) shows it over any app.
+// Live preview of what will be saved; Enter saves and hides; Esc hides.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, on } from "../api";
+import { parseQuickAdd } from "../parse";
+import { fullDate } from "./format";
+
+export default function Capture() {
+  const [text, setText] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [state, setState] = useState<"" | "saved" | string>("");
+  const input = useRef<HTMLInputElement>(null);
+  const preview = useMemo(() => (text.trim() ? parseQuickAdd(text, now) : null), [text, now]);
+
+  useEffect(() => {
+    const open = () => {
+      setText("");
+      setState("");
+      setNow(Date.now());
+      setTimeout(() => input.current?.focus(), 30);
+    };
+    open();
+    return on("capture-open", open);
+  }, []);
+
+  const save = async () => {
+    if (!preview?.title) return;
+    try {
+      await api.save(preview);
+      setState("saved");
+      setTimeout(() => api.hideWindow(), 450);
+    } catch (e) {
+      setState(String(e));
+    }
+  };
+
+  return (
+    <div className="capture">
+      <input
+        ref={input}
+        value={text}
+        placeholder="What did you promise?  e.g. Send the deck to Yash by Friday 5pm"
+        spellCheck={false}
+        onChange={(e) => {
+          setText(e.target.value);
+          setNow(Date.now());
+          setState("");
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") api.hideWindow();
+        }}
+      />
+      <div className="capture-preview">
+        {state === "saved" ? (
+          <span className="ok">✓ Saved</span>
+        ) : state ? (
+          <span className="err">{state}</span>
+        ) : preview ? (
+          <>
+            {preview.person && <span className="chip">👤 {preview.person}</span>}
+            <span className={`chip ${preview.dueAt ? "" : "dim"}`}>📅 {preview.dueAt ? fullDate(preview.dueAt) : "no due date"}</span>
+            {preview.direction === "owed_to_me" && <span className="chip">they owe you</span>}
+            <span className="chip text">“{preview.title || "…"}”</span>
+          </>
+        ) : (
+          <span className="muted">Enter to save · Esc to close</span>
+        )}
+      </div>
+    </div>
+  );
+}

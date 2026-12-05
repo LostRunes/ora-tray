@@ -1,0 +1,23 @@
+From: Karan Gupta <karan@vendor.example.com>
+To: Ananya Rao <ananya.rao@example.com>
+Subject: Laptop order #4471
+Date: Wed, 02 Dec 2026 12:30:00 +0530
+Message-ID: <order-4471@vendor.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hi Ananya,
+
+Thanks for the PO. We will deliver the 5 laptops by next Monday. Invoice wil=
+l follow.
+
+Karan
+--b1
+Content-Type: text/html; charset=utf-8
+
+<p>Hi Ananya,</p><p>Thanks for the PO. We will deliver the 5 laptops by next Monday. Invoice will follow.</p><p>Karan</p>
+--b1--

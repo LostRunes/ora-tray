@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Ora Prototype",
+  "productName": "Ora Tray",
   "version": "0.1.0",
-  "identifier": "dev.lostrunes.oraprototype",
+  "identifier": "ai.projectora.tray",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,13 +12,34 @@
   "app": {
     "windows": [
       {
-        "label": "main",
+        "label": "panel",
+        "url": "index.html#panel",
         "title": "Ora",
-        "width": 1120,
-        "height": 740,
-        "minWidth": 820,
-        "minHeight": 560,
-        "visible": false
+        "width": 380,
+        "height": 520,
+        "resizable": false,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "shadow": true
+      },
+      {
+        "label": "capture",
+        "url": "index.html#capture",
+        "title": "Ora quick capture",
+        "width": 600,
+        "height": 118,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "center": true,
+        "shadow": true
       }
     ],
     "security": {
@@ -28,8 +49,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "Remembers what you promised",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "linux": { "deb": { "depends": ["libayatana-appindicator3-1"] } }
   }
 }
