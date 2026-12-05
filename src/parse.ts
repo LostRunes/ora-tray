@@ -149,7 +149,7 @@ const PERSON_VERBS =
 
 /** The person a promise is for: "@yash", "call Priya", "... to Yash", "... for Rohit". */
 export function guessPerson(text: string): string {
-  const at = text.match(/@([A-Za-z][\w-]*)/);
+  const at = text.match(/(?:^|\s)@([A-Za-z][\w-]*)/); // "@yash", but not an email address
   if (at) return cap(at[1]);
   const m = text.replace(/^\s*[A-Z]/, (c) => c.toLowerCase()).match(PERSON_VERBS);
   if (m && !NOT_NAMES.has(m[1])) return m[1];
@@ -164,7 +164,7 @@ export function cap(s: string): string {
 }
 
 export function tidyTitle(s: string): string {
-  let t = s.replace(/@(\w+)/g, "$1").replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:!-]+$/g, "");
+  let t = s.replace(/(^|\s)@(\w+)/g, "$1$2").replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:!-]+$/g, "");
   t = t.replace(/^(?:also|just|definitely|quickly|then|sure|ok|okay|haan|ha)[,\s]+/i, "");
   // drop words left dangling after the date words were removed ("book the room for")
   let prev = "";
