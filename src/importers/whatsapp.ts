@@ -12,6 +12,10 @@ export type DateOrder = "dmy" | "mdy";
 // [1]=a [2]=b [3]=year [4]=hour [5]=min [6]=sec [7]=am/pm [8]=rest
 const LINE =
   /^‎?\[?(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?[\s  ]*([ap]\.?\s?m\.?)?\]?\s*(?:-\s+)?(.*)$/i;
+// System lines that can still contain ": " (e.g. a new group subject "Plan: Q4").
+const SYSTEM =
+  /^(?:.{0,60}?\b(?:changed the (?:subject|group|description|icon|settings)|changed this group|created group|added|removed|left|joined|pinned a message|security code|is now an admin|turned (?:on|off) disappearing)\b)|^Messages and calls are end-to-end encrypted/i;
+const EDITED = /\s*<This message was edited>\s*$/i;
 const SKIP = /^(?:<media omitted>|<attached:.*>|image omitted|video omitted|audio omitted|sticker omitted|gif omitted|document omitted|this message was deleted|you deleted this message|null|<this message was edited>)$/i;
 
 export interface WhatsAppChat {
@@ -52,7 +56,11 @@ export function parseWhatsApp(text: string, fileName: string, order: DateOrder =
       return;
     }
     const sender = body.slice(0, colon).replace(/^‎/, "").trim();
-    const said = body.slice(colon + 2).replace(/‎/g, "").trim();
+    if (SYSTEM.test(sender)) {
+      skipped++;
+      return;
+    }
+    const said = body.slice(colon + 2).replace(/‎/g, "").replace(EDITED, "").trim();
     if (!said || SKIP.test(said)) {
       skipped++;
       return;

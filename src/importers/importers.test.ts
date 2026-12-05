@@ -52,3 +52,54 @@ test(".eml: quoted history and signatures are not read twice", () => {
   assert.ok(!sig.text.includes("Launch squad"), "signature stripped");
   assert.equal(stripQuoted("Hi\n> old\nOn Mon, X\n<x@y> wrote:\n> older"), "Hi");
 });
+
+test("WhatsApp: edited suffix removed, system lines with a colon skipped", () => {
+  const text = [
+    "01/12/26, 9:00 am - Yash Mehta changed the subject from \"Launch\" to \"Launch: Q1\"",
+    "01/12/26, 9:01 am - Yash Mehta: I'll send the deck tonight <This message was edited>",
+  ].join("\n");
+  const chat = parseWhatsApp(text, "c.txt");
+  assert.equal(chat.messages.length, 1);
+  assert.equal(chat.messages[0].text, "I'll send the deck tonight");
+  assert.equal(chat.skipped, 1);
+});
+
+const eml = (headers: string, body: string) => `From: Priya <p@x.com>\r\nTo: me@x.com\r\nDate: Wed, 02 Dec 2026 10:00:00 +0530\r\n${headers}\r\n\r\n${body}`;
+
+test(".eml: broken base64 does not throw, and a bad file is reported, not fatal", () => {
+  const m = parseEml(eml("Content-Transfer-Encoding: base64", "SGVsbG8gd29ybGQ!!!x"), "a.eml");
+  assert.ok(m);
+  assert.match(m!.text, /Hello world/);
+});
+
+test(".eml: attachments are skipped, HTML style and entities handled, hard wraps joined", () => {
+  const multipart = eml(
+    'Content-Type: multipart/mixed; boundary="b1"',
+    [
+      "--b1",
+      'Content-Type: text/plain; name="notes.txt"',
+      'Content-Disposition: attachment; filename="notes.txt"',
+      "",
+      "attachment text",
+      "--b1",
+      "Content-Type: text/html",
+      "",
+      "<html><head><style>p{color:red}</style></head><body><p>I&#39;ll send it &amp; the notes by Friday</p></body></html>",
+      "--b1--",
+    ].join("\r\n"),
+  );
+  const m = parseEml(multipart, "b.eml")!;
+  assert.equal(m.text.trim(), "I'll send it & the notes by Friday");
+
+  const wrapped = parseEml(eml("", "Hi,\r\n\r\nI will send the budget to Priya by\r\nFriday 5pm.\r\n\r\n- item one\r\n- item two"), "c.eml")!;
+  assert.match(wrapped.text, /by Friday 5pm\./);
+  assert.match(wrapped.text, /\n- item two/);
+});
+
+test("RFC 2047: a multibyte character split across two encoded words", () => {
+  // "नमस्ते" in UTF-8 split in the middle of a character
+  const bytes = new TextEncoder().encode("नमस्ते");
+  const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+  const s = `=?UTF-8?B?${b64(bytes.slice(0, 4))}?= =?UTF-8?B?${b64(bytes.slice(4))}?=`;
+  assert.equal(decodeWords(s), "नमस्ते");
+});

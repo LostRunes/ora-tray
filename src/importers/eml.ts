@@ -36,8 +36,15 @@ function bytesToText(bytes: Uint8Array, charset = "utf-8"): string {
 }
 
 function base64Bytes(s: string): Uint8Array {
-  const bin = atob(s.replace(/[^A-Za-z0-9+/=]/g, ""));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  // Tolerant: drop stray characters and a dangling partial group instead of throwing.
+  let clean = s.replace(/[^A-Za-z0-9+/]/g, "");
+  if (clean.length % 4 === 1) clean = clean.slice(0, -1);
+  clean += "=".repeat((4 - (clean.length % 4)) % 4);
+  try {
+    return Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
+  } catch {
+    return new Uint8Array();
+  }
 }
 
 function qpBytes(s: string, header = false): Uint8Array {
@@ -55,12 +62,18 @@ function qpBytes(s: string, header = false): Uint8Array {
   return Uint8Array.from(out);
 }
 
+const WORD = /=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g;
+const WORD_RUN = /=\?[^?]+\?[bBqQ]\?[^?]*\?=(?:\s*=\?[^?]+\?[bBqQ]\?[^?]*\?=)*/g;
+
 export function decodeWords(s: string): string {
-  return s
-    .replace(/\?=\s+=\?/g, "?==?") // whitespace between encoded words is dropped
-    .replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g, (_, cs: string, enc: string, data: string) =>
-      bytesToText(enc.toUpperCase() === "B" ? base64Bytes(data) : qpBytes(data, true), cs),
-    );
+  // A run of adjacent encoded words is decoded as one byte string: a multibyte character
+  // (Devanagari, emoji) may be split across two words. Whitespace between them is dropped.
+  return s.replace(WORD_RUN, (run) => {
+    const words = [...run.matchAll(WORD)];
+    const bytes: number[] = [];
+    for (const w of words) bytes.push(...(w[2].toUpperCase() === "B" ? base64Bytes(w[3]) : qpBytes(w[3], true)));
+    return bytesToText(Uint8Array.from(bytes), words[0][1]);
+  });
 }
 
 function param(value: string, name: string): string | undefined {
@@ -83,12 +96,16 @@ function textOf(h: Headers, body: string): string {
     const boundary = param(h["content-type"] ?? "", "boundary");
     if (!boundary) return "";
     const parts = body
-      .split(new RegExp(`\\r?\\n?--${boundary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:--)?\\s*\\r?\\n`))
+      .split(new RegExp(`\\r?\\n?--${boundary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:--)?[ \\t]*(?:\\r?\\n|$)`))
       .slice(1)
+      .filter((p) => p.trim() !== "") // the epilogue after the closing boundary
       .map((p) => {
-        const [ph, pb] = splitHeadBody(p);
+        // a part with no headers starts with the blank line itself
+        const [ph, pb] = /^\r?\n/.test(p) ? ["", p.replace(/^\r?\n/, "")] : splitHeadBody(p);
         return { h: parseHeaders(ph), b: pb };
-      });
+      })
+      // attached files (notes.txt, invoice.pdf) are not the message
+      .filter((p) => !/attachment|filename\s*=/i.test(p.h["content-disposition"] ?? "") && !/\bname\s*=/i.test(p.h["content-type"] ?? ""));
     const plain = parts.find((p) => (p.h["content-type"] ?? "text/plain").toLowerCase().startsWith("text/plain"));
     if (plain) return textOf(plain.h, plain.b);
     for (const p of parts) {
@@ -100,13 +117,18 @@ function textOf(h: Headers, body: string): string {
   const text = decodeBody(body, h);
   if (type.startsWith("text/html")) {
     return text
-      .replace(/<(?:br|\/p|\/div|\/li)[^>]*>/gi, "\n")
+      .replace(/<(head|style|script)\b[\s\S]*?<\/\1>/gi, "")
       .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "")
+      .replace(/<(?:br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, "\n")
       .replace(/<[^>]+>/g, "")
+      .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+      .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
       .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
       .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">");
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
   }
   return type.startsWith("text/") ? text : "";
 }
@@ -132,7 +154,9 @@ export function parseEml(raw: string, fileName: string): ChatMessage | null {
   const [head, body] = splitHeadBody(raw);
   const h = parseHeaders(head);
   if (!h.from) return null;
-  const text = stripQuoted(textOf(h, body));
+  // Plain-text mail is often hard-wrapped at ~72 columns: join lines inside a paragraph so
+  // "...to Priya by\nFriday 5pm." stays one sentence and keeps its date. Lists stay split.
+  const text = stripQuoted(textOf(h, body)).replace(/([^\n])\n(?![\n\-*•]|\s*\d+[.)]\s)/g, "$1 ");
   const date = Date.parse(h.date ?? "");
   const subject = decodeWords(h.subject ?? "").replace(/^(?:(?:re|fwd?|aw):\s*)+/i, "");
   return {
@@ -150,9 +174,13 @@ export function parseEmlFiles(files: { name: string; text: string }[]): { messag
   const messages: ChatMessage[] = [];
   const failed: string[] = [];
   for (const f of files) {
-    const m = parseEml(f.text, f.name);
-    if (m) messages.push(m);
-    else failed.push(f.name);
+    try {
+      const m = parseEml(f.text, f.name);
+      if (m) messages.push(m);
+      else failed.push(f.name);
+    } catch {
+      failed.push(f.name); // one broken file must not stop the import
+    }
   }
   messages.sort((a, b) => a.sentAt - b.sentAt);
   return { messages, failed };
