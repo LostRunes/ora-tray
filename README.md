@@ -162,7 +162,8 @@ Adding a local model (Ollama, say) is one more object implementing `Extractor`.
 ## Connections: Gmail, Google Calendar, Telegram
 
 Main window → **Connections**. Everything is opt-in, runs on this device (there is no Ora server) and asks
-before adding anything.
+before adding anything. **With all connections off (the default), Ora makes no network requests.** What each
+connection sends and receives, and the threats it adds: [DESIGN.md §9](DESIGN.md#9-optional-connections-gmail-google-calendar-telegram-groq).
 
 ```
 Gmail (every 30 s) ─┐                                    ┌─ Extractor (same as import) ─┐
@@ -261,8 +262,8 @@ versions (recall 50% → 67%); it is run at temperature 0, but results can still
 on it. On real chats they will do worse. The AI row is the more honest guess of real-world quality.
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
-Tests: `npm test` (26 TypeScript tests: parser, extractor, importers, including an end-to-end score
-threshold) and `cargo test` (21 Rust tests: encryption, every merge rule, clock skew, sync through a
+Tests: `npm test` (28 TypeScript tests: parser, extractor, importers, including an end-to-end score
+threshold) and `cargo test` (29 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
 ## Gaps, honestly

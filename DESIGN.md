@@ -8,7 +8,9 @@ This is the design of the part the assignment calls "the hard part". Code: `src-
 - All data stays on the user's devices, encrypted at rest. **No Ora server**: nothing to breach, nothing to run.
 - Devices sync through a **dumb relay** that only ever holds ciphertext. Here the relay is a folder, so any
   transport that can move files works: a shared folder, a USB stick, Syncthing, OneDrive, Dropbox.
-- Works offline. Edits made offline on two devices merge without asking the user.
+- Works offline. Edits made offline on two devices merge without asking the user. **With every connection off
+  (the default), Ora makes no network requests at all**; Gmail, Telegram and the Groq extractor are opt-in, and
+  each starts only once its secret is in the keychain (§9).
 - Non-goals for this version: real-time sync, more than a handful of devices, key rotation, revoking a device
   (see §8).
 
@@ -20,6 +22,9 @@ This is the design of the part the assignment calls "the hard part". Code: `src-
 | **Sync key** | 32 random bytes | first start; replaced by the group's key when this device joins a group | OS keychain: `sync-key-<profile>` | XChaCha20-Poly1305 for every blob on the relay |
 | **Pairing key pair** | X25519 | when "Show a code" / "Enter a code" is pressed | **memory only**, gone after pairing or 10 minutes | deriving the one-time key that carries the sync key across |
 | Groq API key (optional) | text | user pastes it in Settings | OS keychain: `groq-api-key` | the optional AI extractor; never sent to the webview |
+| Google refresh token (optional) | text | "Sign in with Google" | OS keychain: `google-<profile>` | Gmail read-only + Calendar events; revoked at Google on Disconnect; never sent to the webview |
+| Google OAuth client (optional) | id + secret | built in at compile time, or the user picks Google Cloud's JSON | OS keychain: `google-oauth-client` (when not built in) | identifies the app to Google; for desktop apps the secret is not confidential, PKCE protects the flow |
+| Telegram bot token (optional) | text | user pastes it from @BotFather | OS keychain: `telegram-bot-<profile>` | Bot API long polling; never sent to the webview, and removed from network error text (it is part of the Bot API URL) |
 
 The OS keychain is Windows Credential Manager, the macOS Keychain, or the Secret Service (GNOME Keyring or KWallet) on
 Linux, through the `keyring` crate. **There is no file fallback.** If the keychain can't be used, Ora shows an
@@ -177,3 +182,32 @@ sync key and hands it over the same way.
   *concurrent* edits are decided by wall time, so a device whose clock is hours fast wins those ties.
 - **Metadata is visible on the relay**: device ids, how many changes, when, and blob sizes. Contents are not.
 - **The person and promise text are visible to the OS** while the app runs (webview memory, notifications).
+
+## 9. Optional connections (Gmail, Google Calendar, Telegram, Groq)
+
+All opt-in, all from this device (still no Ora server). What leaves the device, and to whom:
+
+| Connection | Talks to | What it sends | What it receives |
+|---|---|---|---|
+| Gmail | `gmail.googleapis.com`, `oauth2.googleapis.com` | the access token | new messages (inbox + sent, after the connect time, not promotions/social), read-only |
+| Google Calendar | `www.googleapis.com/calendar` | one event per click on *Add to Google Calendar*: title, person, notes, due time | the event link |
+| Telegram bot | `api.telegram.org` | the bot token (in the URL, as the Bot API requires), short replies to the owner ("Got it") | messages sent or forwarded to the bot |
+| Groq | `api.groq.com` | the messages being imported, only when the user picks the AI extractor | candidate promises |
+
+- **Sign-in.** Google uses OAuth 2.0 for installed apps: PKCE (S256) plus a loopback redirect to
+  `127.0.0.1:<random port>`, a random `state` checked before the code is used, one sign-in at a time, and a
+  5-minute timeout or Cancel. The browser shows Google's own page, so Ora never sees the password.
+- **Where messages wait.** New messages go into the `inbox` table in the SQLCipher database (local only, never
+  synced), and are deleted once the user adds or skips what was found. A `seen` table (ids only, 60 days) stops
+  one message from being queued twice.
+- **Telegram ownership.** A bot can be messaged by anyone who finds its username. After Connect, Ora shows a
+  6-digit code (and a `t.me/<bot>?start=<code>` link); only the account that sends that code becomes the owner,
+  and messages from anyone else are answered with "This is someone's private Ora bot" and dropped.
+- **Threats these add.** Google and Telegram can read the message content they deliver (they already hold it).
+  A stolen refresh token or bot token reads new mail or bot messages until it is revoked; both are only in the
+  OS keychain, so stealing them takes the same access as stealing the database key. Gmail access is limited to
+  read-only by scope; Ora asks for no permission to send or delete.
+- **Limits.** Gmail is polled every 30 s while Ora runs (no push). `gmail.readonly` is a restricted scope, so an
+  unverified app allows only listed test users and re-asks every 7 days. A bot sees only what is sent to it;
+  reading all of a user's Telegram chats would need a full user sign-in (MTProto), which is not built.
+

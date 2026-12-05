@@ -377,7 +377,7 @@ async fn pair_check_invite(app: AppHandle) -> R<PairStatus> {
 fn check_invite(state: &AppState) -> R<PairStatus> {
     let relay = {
         let db = state.db.lock().unwrap();
-        relay_dir(&state, &db)
+        relay_dir(state, &db)
     };
     let mut guard = state.invite.lock().unwrap();
     let Some(inv) = guard.as_mut() else { return Ok(status("none")) };
@@ -402,7 +402,7 @@ fn accept(app: &AppHandle, state: &AppState) -> R<String> {
     let (relay, key) = {
         let db = state.db.lock().unwrap();
         db.set_setting("sync_enabled", "1")?;
-        (relay_dir(&state, &db), *state.sync_key.lock().unwrap())
+        (relay_dir(state, &db), *state.sync_key.lock().unwrap())
     };
     let inv = state.invite.lock().unwrap().take().ok_or("No pairing in progress")?;
     let device = inv.accept(&relay, &key)?;
@@ -425,7 +425,7 @@ async fn pair_join(app: AppHandle, code: String) -> R<String> {
 fn join(state: &AppState, code: &str) -> R<String> {
     let (relay, device) = {
         let db = state.db.lock().unwrap();
-        (relay_dir(&state, &db), db.device.clone())
+        (relay_dir(state, &db), db.device.clone())
     };
     let j = sync::join(code, &relay, &device, db::now_ms())?;
     let words = j.safety_words.clone();
@@ -443,7 +443,7 @@ async fn pair_check_join(app: AppHandle) -> R<PairStatus> {
 fn check_join(app: &AppHandle, state: &AppState) -> R<PairStatus> {
     let relay = {
         let db = state.db.lock().unwrap();
-        relay_dir(&state, &db)
+        relay_dir(state, &db)
     };
     let mut guard = state.joining.lock().unwrap();
     let Some(j) = guard.as_ref() else { return Ok(status("none")) };
