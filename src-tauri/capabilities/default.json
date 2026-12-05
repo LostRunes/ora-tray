@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window may only call Ora's own commands and listen to events. No fs, shell or SQL access from the webview.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

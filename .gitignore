@@ -1,0 +1,20 @@
+# build output
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.tsbuildinfo
+
+# private notes and the company's brief: kept locally, not published
+ASSIGNMENT.md
+IMPLEMENTATION_PLAN.md
+STUDY_GUIDE.html
+assignment/
+Project Ora intern assignments_ Desktop and AI.pdf
+Ora-device2.cmd
+
+# local measurement output, editor files
+measurements/*.csv
+.vscode/
+.idea/
+*.log
