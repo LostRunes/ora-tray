@@ -12,7 +12,7 @@ export const EXTRACTORS: Extractor[] = [ruleExtractor, groqExtractor];
 export type { Candidate, ChatMessage, Extractor } from "./types";
 
 /** Approved candidate -> what the store saves. The only place this mapping lives. */
-export function toInput(c: Candidate, source: "whatsapp" | "email", fileLabel: string): CommitmentInput {
+export function toInput(c: Candidate, source: "whatsapp" | "email" | "telegram", fileLabel: string): CommitmentInput {
   return {
     title: c.title,
     notes: `“${c.quote}” (${fileLabel})`,

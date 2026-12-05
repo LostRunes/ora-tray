@@ -9,7 +9,7 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "test": "tsx --test src/parse.test.ts src/extract/rules.test.ts src/importers/importers.test.ts",
+    "test": "tsx --test src/parse.test.ts src/extract/rules.test.ts src/importers/importers.test.ts src/inbox.test.ts",
     "eval": "tsx scripts/eval-extractor.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -1,5 +1,5 @@
 export type Direction = "i_owe" | "owed_to_me";
-export type Source = "manual" | "whatsapp" | "email";
+export type Source = "manual" | "whatsapp" | "email" | "telegram";
 
 export interface Commitment {
   id: string;
@@ -64,6 +64,39 @@ export interface PairStatus {
   device: string;
   safetyWords: string;
   message: string;
+}
+
+export interface Connections {
+  google: {
+    configured: boolean;
+    builtIn: boolean;
+    connected: boolean;
+    account: string;
+    since: number | null;
+    lastCheck: number | null;
+    error: string;
+  };
+  telegram: { connected: boolean; bot: string; owner: string; error: string };
+}
+
+/** A Gmail message or a message sent to the Telegram bot, waiting to be checked for promises. */
+export interface InboxItem {
+  id: string;
+  source: "gmail" | "telegram";
+  at: number;
+  body: InboxBody;
+}
+/** Gmail fills from/to/subject; Telegram fills sender/me. */
+export interface InboxBody {
+  id: string;
+  text: string;
+  sentAt: number;
+  fromMe: boolean;
+  from?: string;
+  to?: string;
+  subject?: string;
+  sender?: string;
+  me?: string;
 }
 
 export interface ImportFile {

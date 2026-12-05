@@ -213,6 +213,11 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE outbox (seq INTEGER PRIMARY KEY, hlc TEXT NOT NULL, payload TEXT NOT NULL);
     CREATE TABLE sync_cursors (device TEXT PRIMARY KEY, last_file TEXT NOT NULL);
     "#,
+    // v2: messages from Gmail / Telegram waiting to be checked for promises (local only, never synced)
+    r#"
+    CREATE TABLE inbox (id TEXT PRIMARY KEY, source TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    "#,
 ];
 
 fn migrate(conn: &mut Connection) -> R<()> {
@@ -596,8 +601,49 @@ impl Db {
 
     pub fn delete_everything(&mut self) -> R<usize> {
         let n = self.delete_where("?1 = ?1", "")?;
+        self.conn.execute_batch("DELETE FROM inbox; DELETE FROM seen;").map_err(e)?;
         self.conn.execute_batch("VACUUM").map_err(e)?;
         Ok(n)
+    }
+
+    // ------------------------------------------------ inbox (Gmail / Telegram messages to check)
+
+    /// Queues a message unless this id was seen before. Returns true if it is new.
+    pub fn inbox_add(&self, id: &str, source: &str, body: &str) -> R<bool> {
+        let now = now_ms();
+        let fresh = self.conn.execute("INSERT OR IGNORE INTO seen(id, at) VALUES (?1, ?2)", params![id, now]).map_err(e)? == 1;
+        if fresh {
+            self.conn
+                .execute("INSERT OR IGNORE INTO inbox(id, source, body, at) VALUES (?1, ?2, ?3, ?4)", params![id, source, body, now])
+                .map_err(e)?;
+        }
+        // seen ids are only needed for as long as the providers might send them again
+        self.conn.execute("DELETE FROM seen WHERE at < ?1", [now - 60 * 86_400_000]).map_err(e)?;
+        Ok(fresh)
+    }
+
+    pub fn was_seen(&self, id: &str) -> R<bool> {
+        self.conn.query_row("SELECT count(*) FROM seen WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).map(|n| n > 0).map_err(e)
+    }
+
+    /// (id, source, body json, queued at), oldest first.
+    pub fn inbox(&self) -> R<Vec<(String, String, String, i64)>> {
+        let mut st = self.conn.prepare("SELECT id, source, body, at FROM inbox ORDER BY at, id").map_err(e)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)
+    }
+
+    pub fn inbox_remove(&self, ids: &[String]) -> R<usize> {
+        let mut n = 0;
+        for id in ids {
+            n += self.conn.execute("DELETE FROM inbox WHERE id = ?1", [id]).map_err(e)?;
+        }
+        Ok(n)
+    }
+
+    /// Drops queued messages of one source (on disconnect).
+    pub fn inbox_clear(&self, source: &str) -> R<()> {
+        self.conn.execute("DELETE FROM inbox WHERE source = ?1", [source]).map(|_| ()).map_err(e)
     }
 
     // ------------------------------------------------ reminders
@@ -972,5 +1018,20 @@ pub mod tests {
         a.apply_remote(&sb).unwrap();
         b.apply_remote(&sa).unwrap();
         assert_eq!(a.get(&c.id).unwrap().unwrap().remind_at, b.get(&c.id).unwrap().unwrap().remind_at);
+    }
+
+    #[test]
+    fn inbox_queues_each_message_once() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(db.inbox_add("gmail:1", "gmail", "{}").unwrap());
+        assert!(!db.inbox_add("gmail:1", "gmail", "{}").unwrap());
+        assert!(db.inbox_add("tg:1:2", "telegram", "{}").unwrap());
+        assert_eq!(db.inbox().unwrap().len(), 2);
+        db.inbox_remove(&["gmail:1".into()]).unwrap();
+        // dismissed, and still never queued again
+        assert!(!db.inbox_add("gmail:1", "gmail", "{}").unwrap());
+        assert!(db.was_seen("gmail:1").unwrap());
+        db.inbox_clear("telegram").unwrap();
+        assert!(db.inbox().unwrap().is_empty());
     }
 }

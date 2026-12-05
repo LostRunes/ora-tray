@@ -9,7 +9,7 @@
 import type { Direction } from "../types";
 
 export interface ChatMessage {
-  source: "whatsapp" | "email";
+  source: "whatsapp" | "email" | "telegram";
   /** Stable id of the message, e.g. "chat.txt#L42" or an email Message-ID. Used to skip re-imports. */
   ref: string;
   /** Display name or address of the author, as written in the file. */

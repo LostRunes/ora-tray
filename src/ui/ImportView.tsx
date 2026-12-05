@@ -6,12 +6,13 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { EXTRACTORS, toInput, type Candidate, type ChatMessage } from "../extract";
 import { parseEmlFiles } from "../importers/eml";
+import { parseTelegramExport } from "../importers/telegram";
 import { parseWhatsApp, type DateOrder } from "../importers/whatsapp";
 import type { ImportFile } from "../types";
 import { fullDate } from "./format";
 import { PixelIcon } from "./PixelIcon";
 
-type Kind = "whatsapp" | "email";
+type Kind = "whatsapp" | "email" | "telegram";
 interface Loaded {
   kind: Kind;
   path: string;
@@ -41,6 +42,15 @@ export default function ImportView({ notify, meNames }: { notify: (t: string) =>
       const f = loaded.files[0];
       const chat = parseWhatsApp(f.text, f.name, order ?? undefined);
       return { messages: chat.messages, senders: chat.senders, order: chat.order, note: `${chat.skipped} system/media lines skipped` };
+    }
+    if (loaded.kind === "telegram") {
+      const f = loaded.files[0];
+      try {
+        const tg = parseTelegramExport(f.text, f.name);
+        return { messages: tg.messages, senders: tg.senders, order: null, note: tg.chats > 1 ? `${tg.chats} chats` : "" };
+      } catch (e) {
+        return { messages: [], senders: [], order: null, note: e instanceof Error ? e.message : String(e) };
+      }
     }
     const { messages, failed } = parseEmlFiles(loaded.files);
     const senders = [...new Set(messages.map((m) => m.sender))];
@@ -84,7 +94,7 @@ export default function ImportView({ notify, meNames }: { notify: (t: string) =>
 
   const add = async () => {
     if (!rows || !loaded) return;
-    const label = loaded.kind === "whatsapp" ? loaded.files[0].name : `email`;
+    const label = loaded.kind === "email" ? "email" : loaded.kind === "telegram" ? "Telegram export" : loaded.files[0].name;
     const items = rows.filter((r) => r.keep).map((r) => toInput(r, loaded.kind, label));
     try {
       const r = await api.importFound(items);
@@ -107,12 +117,13 @@ export default function ImportView({ notify, meNames }: { notify: (t: string) =>
       <div className="row-btns">
         <button onClick={() => pick("whatsapp")}>WhatsApp chat (.txt)…</button>
         <button onClick={() => pick("email")}>Folder of emails (.eml)…</button>
+        <button onClick={() => pick("telegram")}>Telegram export (result.json)…</button>
       </div>
 
       {loaded && parsed && (
         <div className="card-box">
           <div>
-            <b>{loaded.kind === "whatsapp" ? loaded.files[0].name : `${loaded.files.length} .eml files`}</b>{" "}
+            <b>{loaded.kind === "email" ? `${loaded.files.length} .eml files` : loaded.files[0].name}</b>{" "}
             <span className="muted small">{loaded.path}</span>
           </div>
           <div className="muted small">

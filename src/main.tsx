@@ -34,7 +34,7 @@ const route = window.location.hash.replace("#", "");
 document.documentElement.dataset.window = route === "panel" || route === "capture" ? route : "main";
 
 const root =
-  route === "panel" ? <Panel /> : route === "capture" ? <Capture /> : <MainApp initial={(["all", "people", "ask", "import", "settings"].includes(route) ? route : "today") as View} />;
+  route === "panel" ? <Panel /> : route === "capture" ? <Capture /> : <MainApp initial={(["all", "people", "ask", "connections", "import", "settings"].includes(route) ? route : "today") as View} />;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>
     <Boundary>{root}</Boundary>

@@ -10,12 +10,14 @@ import { extractFromText } from "../extract/rules";
 import { parseQuickAdd, reminderFor, startOfDay } from "../parse";
 import type { Commitment, Person, Source, SyncReport } from "../types";
 import { fullDate, when } from "./format";
+import ConnectionsView from "./ConnectionsView";
+import FoundInbox from "./Inbox";
 import ImportView from "./ImportView";
 import { PixelIcon } from "./PixelIcon";
 import { Editor } from "./Row";
 import SettingsView from "./SettingsView";
 
-export type View = "today" | "all" | "people" | "ask" | "import" | "settings";
+export type View = "today" | "all" | "people" | "ask" | "connections" | "import" | "settings";
 
 const DAY = 86_400_000;
 
@@ -23,6 +25,7 @@ const SOURCE: Record<Source, { label: string; mark: string; color: string }> = {
   manual: { label: "Added by you", mark: "", color: "#8b8aa3" },
   whatsapp: { label: "WhatsApp", mark: "W", color: "#25d366" },
   email: { label: "Email", mark: "M", color: "#ea4335" },
+  telegram: { label: "Telegram", mark: "T", color: "#229ed9" },
 };
 
 function highlight(text: string, q: string) {
@@ -37,6 +40,8 @@ interface RowActions {
   snooze: (c: Commitment, minutes: number) => void;
   edit: (c: Commitment) => void;
   remove: (c: Commitment) => void;
+  /** set only while Google is connected */
+  calendar?: (c: Commitment) => void;
 }
 
 // ------------------------------------------------------------------ app
@@ -52,8 +57,13 @@ export default function MainApp({ initial }: { initial: View }) {
   const [syncState, setSyncState] = useState("");
   const [meNames, setMeNames] = useState<string[]>([]);
   const [now, setNow] = useState(Date.now());
+  const [google, setGoogle] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const quickRef = useRef<HTMLInputElement>(null);
+
+  const loadConnections = useCallback(() => {
+    api.connections().then((c) => setGoogle(c.google.connected), () => setGoogle(false));
+  }, []);
 
   const refresh = useCallback(async () => {
     setItems(await api.list("all"));
@@ -72,13 +82,15 @@ export default function MainApp({ initial }: { initial: View }) {
       }),
       on<SyncReport>("sync-status", (r) => setSyncState(r.peers.length ? `Synced with ${r.peers.length} device${r.peers.length > 1 ? "s" : ""}` : "Sync on, no other devices yet")),
       on<string>("sync-error", (e) => setSyncState(`Sync error: ${e}`)),
+      on("connections-changed", loadConnections),
     ];
+    loadConnections();
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => {
       offs.forEach((f) => f());
       clearInterval(t);
     };
-  }, [refresh]);
+  }, [refresh, loadConnections]);
 
   // search as you type (FTS5 in Rust), debounced
   useEffect(() => {
@@ -131,6 +143,7 @@ export default function MainApp({ initial }: { initial: View }) {
       });
       if (ok === "yes") run(api.remove(c.id), "Deleted on this device and on synced devices");
     },
+    calendar: google ? (c) => run(api.calendarAdd(c.id), `Added “${c.title}” to your Google Calendar`) : undefined,
   };
 
   const open = items.filter((c) => c.status === "open");
@@ -156,6 +169,7 @@ export default function MainApp({ initial }: { initial: View }) {
               ["all", "Commitments", open.length || ""],
               ["people", "People", ""],
               ["ask", "Ask Ora", ""],
+              ["connections", "Connections", ""],
               ["import", "Import", ""],
               ["settings", "Settings", ""],
             ] as [View, string, number | ""][]
@@ -206,6 +220,8 @@ export default function MainApp({ initial }: { initial: View }) {
           <PeopleView items={items} now={now} actions={actions} notify={notify} />
         ) : view === "ask" ? (
           <AskView items={items} now={now} actions={actions} />
+        ) : view === "connections" ? (
+          <ConnectionsView notify={notify} onImport={() => setView("import")} />
         ) : view === "import" ? (
           <ImportView notify={notify} meNames={meNames} />
         ) : (
@@ -273,6 +289,15 @@ function MainRow({ c, now, actions, q }: { c: Commitment; now: number; actions: 
           <div className="menu" onMouseLeave={() => setMenu(false)}>
             <button onClick={() => { actions.snooze(c, 60); setMenu(false); }}>Remind me in 1 hour</button>
             <button onClick={() => { actions.snooze(c, Math.max(1, Math.round((tomorrow9 - now) / 60_000))); setMenu(false); }}>Remind me tomorrow 9 AM</button>
+            {actions.calendar && (
+              <button
+                disabled={c.dueAt === null}
+                title={c.dueAt === null ? "Give it a due date first" : ""}
+                onClick={() => { actions.calendar!(c); setMenu(false); }}
+              >
+                Add to Google Calendar
+              </button>
+            )}
             <button onClick={() => { actions.edit(c); setMenu(false); }}>Edit…</button>
             <button className="danger" onClick={() => { actions.remove(c); setMenu(false); }}>Delete</button>
           </div>
@@ -360,6 +385,8 @@ function Today({
           </div>
         )}
       </div>
+
+      <FoundInbox now={now} notify={notify} />
 
       <Group title="Overdue" items={overdue} now={now} actions={actions} />
       <Group title="Today" items={today} now={now} actions={actions} />

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { decodeWords, parseEml, stripQuoted } from "./eml";
+import { parseTelegramExport } from "./telegram";
 import { guessOrder, parseWhatsApp } from "./whatsapp";
 
 test("WhatsApp Android export: messages, continuation lines, system and media lines skipped", () => {
@@ -102,4 +103,30 @@ test("RFC 2047: a multibyte character split across two encoded words", () => {
   const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
   const s = `=?UTF-8?B?${b64(bytes.slice(0, 4))}?= =?UTF-8?B?${b64(bytes.slice(4))}?=`;
   assert.equal(decodeWords(s), "नमस्ते");
+});
+
+test("Telegram JSON export: one chat and the full export, rich text joined, service messages skipped", () => {
+  const chat = {
+    name: "Launch squad", type: "private_group", id: 42,
+    messages: [
+      { id: 1, type: "service", date: "2026-12-05T10:00:00", date_unixtime: "1796446800", actor: "Yash", action: "create_group" },
+      { id: 2, type: "message", date: "2026-12-05T21:15:01", date_unixtime: "1796484301", from: "Yash Mehta", text: "kal tak deck bhej dunga" },
+      { id: 3, type: "message", date: "2026-12-05T21:16:00", from: "Priya", text: ["I'll ", { type: "bold", text: "review it" }, " by Friday"] },
+      { id: 4, type: "message", date: "2026-12-05T21:17:00", from: "Priya", text: "", photo: "photos/1.jpg" },
+    ],
+  };
+  const a = parseTelegramExport(JSON.stringify(chat));
+  assert.equal(a.messages.length, 2);
+  assert.equal(a.messages[0].sentAt, 1796484301000);
+  assert.equal(a.messages[1].text, "I'll review it by Friday");
+  assert.equal(a.messages[0].ref, "telegram:42#2");
+  assert.deepEqual(a.senders.sort(), ["Priya", "Yash Mehta"]);
+
+  const mom = { name: "Mom", id: 7, messages: [{ id: 1, type: "message", date: "2026-12-04T09:00:00", from: "Mom", text: "call me" }] };
+  const all = parseTelegramExport(JSON.stringify({ chats: { list: [chat, mom] } }));
+  assert.equal(all.chats, 2);
+  // chats are not interleaved by time: Mom's older message still comes after the first chat
+  assert.deepEqual(all.messages.map((m) => m.text), ["kal tak deck bhej dunga", "I'll review it by Friday", "call me"]);
+  assert.throws(() => parseTelegramExport("not json"), /not JSON/);
+  assert.throws(() => parseTelegramExport("{}"), /doesn't look like/);
 });

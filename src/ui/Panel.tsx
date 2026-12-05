@@ -7,6 +7,7 @@ import type { Commitment } from "../types";
 import { group } from "./format";
 import { Row, type RowActions } from "./Row";
 import { PixelIcon } from "./PixelIcon";
+import { notifyNew } from "../inbox";
 
 export default function Panel() {
   const [items, setItems] = useState<Commitment[] | null>(null);
@@ -20,7 +21,13 @@ export default function Panel() {
 
   useEffect(() => {
     refresh();
-    const offs = [on("data-changed", refresh), on("panel-open", refresh)];
+    const offs = [
+      on("data-changed", refresh),
+      on("panel-open", refresh),
+      // The panel's webview is always loaded (the main window is not), so it is the one that
+      // checks new Gmail / Telegram messages and raises "Ora found a promise".
+      on<string[]>("inbox-new", (ids) => void notifyNew(ids).catch(() => {})),
+    ];
     const esc = (e: KeyboardEvent) => e.key === "Escape" && api.hideWindow();
     window.addEventListener("keydown", esc);
     const t = setInterval(() => setNow(Date.now()), 60_000);

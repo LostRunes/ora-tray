@@ -55,6 +55,22 @@ pub fn summary(app: &AppHandle, text: &str) {
         .show();
 }
 
+/// A plain notification; clicking it runs `action` (e.g. "main:today").
+#[cfg(windows)]
+pub fn message(app: &AppHandle, title: &str, text: &str, action: &str) {
+    use tauri_winrt_notification::Toast;
+    let handle = app.clone();
+    let action = action.to_string();
+    let _ = Toast::new(&app_id(app))
+        .title(title)
+        .text1(text)
+        .on_activated(move |_| {
+            crate::handle_notification_action(&handle, &action);
+            Ok(())
+        })
+        .show();
+}
+
 /// Windows only shows toasts for an app id that a Start-menu shortcut registers. The
 /// installer creates that shortcut with our bundle identifier; a dev build (run from
 /// `target\`) has none, so it borrows PowerShell's id like tauri-plugin-notification does.
@@ -94,4 +110,21 @@ pub fn reminder(app: &AppHandle, c: &Commitment) {
 #[cfg(not(windows))]
 pub fn summary(_app: &AppHandle, text: &str) {
     let _ = notify_rust::Notification::new().summary("Ora").body(text).show();
+}
+
+#[cfg(not(windows))]
+pub fn message(app: &AppHandle, title: &str, text: &str, action: &str) {
+    let mut n = notify_rust::Notification::new();
+    n.summary(title).body(text).action("default", "Open");
+    let handle = app.clone();
+    let action = action.to_string();
+    std::thread::spawn(move || {
+        if let Ok(shown) = n.show() {
+            shown.wait_for_action(|a| {
+                if a == "default" {
+                    crate::handle_notification_action(&handle, &action);
+                }
+            });
+        }
+    });
 }

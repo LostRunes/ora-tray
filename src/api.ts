@@ -2,7 +2,7 @@
 // In a plain browser (npm run dev) a small in-memory mock stands in, so the UI can be
 // developed and screenshotted without the desktop shell.
 
-import type { Commitment, CommitmentInput, ImportFile, Info, PairStatus, Person, SyncReport } from "./types";
+import type { Commitment, CommitmentInput, Connections, ImportFile, InboxItem, Info, PairStatus, Person, SyncReport } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -26,7 +26,7 @@ export const api = {
   remove: (id: string) => call<void>("delete_commitment", { id }),
   deletePerson: (person: string) => call<number>("delete_person", { person }),
   deleteEverything: () => call<number>("delete_everything"),
-  pickImport: (kind: "whatsapp" | "email") => call<{ path: string; files: ImportFile[] } | null>("pick_import", { kind }),
+  pickImport: (kind: "whatsapp" | "email" | "telegram") => call<{ path: string; files: ImportFile[] } | null>("pick_import", { kind }),
   aiAvailable: () => call<boolean>("ai_available"),
   aiSetKey: (key: string) => call<void>("ai_set_key", { key }),
   aiChat: (system: string, user: string) => call<string>("ai_chat", { system, user }),
@@ -43,6 +43,17 @@ export const api = {
   hideWindow: () => call<void>("hide_window"),
   openMain: (view?: string) => call<void>("open_main", { view }),
   openCapture: () => call<void>("open_capture"),
+  connections: () => call<Connections>("connections"),
+  googleSignIn: () => call<string>("google_sign_in"),
+  googleCancel: () => call<void>("google_cancel"),
+  googleImportClient: () => call<string>("google_import_client"),
+  googleDisconnect: () => call<void>("google_disconnect"),
+  calendarAdd: (id: string) => call<string>("calendar_add", { id }),
+  telegramConnect: (token: string) => call<string>("telegram_connect", { token }),
+  telegramDisconnect: () => call<void>("telegram_disconnect"),
+  inboxList: () => call<InboxItem[]>("inbox_list"),
+  inboxDismiss: (ids: string[]) => call<number>("inbox_dismiss", { ids }),
+  notifyFound: (title: string, body: string) => call<void>("notify_found", { title, body }),
 };
 
 /** Subscribe to a Rust event. Returns an unsubscribe function (call it in useEffect cleanup). */
@@ -82,6 +93,17 @@ const db: Commitment[] = [
   mk({ title: "Review Priya's PR", person: "Priya", source: "whatsapp", dueAt: now0 - 3 * H }),
   mk({ title: "Budget numbers", person: "Rohit", direction: "owed_to_me", source: "email", dueAt: now0 + 30 * H }),
   mk({ title: "Renew the domain" }),
+];
+// Two messages waiting for approval, so the preview shows the "Found in your messages" card.
+let mockInbox: InboxItem[] = [
+  {
+    id: "gmail:demo1", source: "gmail", at: now0 - 20 * 60_000,
+    body: { id: "demo1", from: "Srushti Rao <srushti@example.com>", to: "me@example.com", subject: "Re: proposal", text: "Thanks! I'll send the signed contract by Thursday.", sentAt: now0 - 25 * 60_000, fromMe: false },
+  },
+  {
+    id: "tg:1:9", source: "telegram", at: now0 - 5 * 60_000,
+    body: { id: "tg:1:9", sender: "Yash Mehta", fromMe: false, text: "haan kal tak venue list bhej dunga", sentAt: now0 - 6 * 60_000, me: "Me" },
+  },
 ];
 const changedEvent = () => window.dispatchEvent(new CustomEvent("ora:data-changed"));
 
@@ -126,6 +148,22 @@ function mock(cmd: string, a: Record<string, any>): unknown {
       } satisfies Info;
     case "ai_available":
       return false;
+    case "connections":
+      return {
+        google: { configured: false, builtIn: false, connected: false, account: "", since: null, lastCheck: null, error: "" },
+        telegram: { connected: false, bot: "", owner: "", error: "" },
+      } satisfies Connections;
+    case "inbox_list":
+      return mockInbox;
+    case "inbox_dismiss": {
+      const before = mockInbox.length;
+      mockInbox = mockInbox.filter((i) => !(a.ids as string[]).includes(i.id));
+      window.dispatchEvent(new CustomEvent("ora:inbox-changed"));
+      return before - mockInbox.length;
+    }
+    case "notify_found":
+    case "google_cancel":
+      return;
     case "hide_window":
     case "open_main":
     case "open_capture":

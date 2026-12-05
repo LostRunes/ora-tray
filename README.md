@@ -14,6 +14,7 @@ SQLCipher for storage, the OS keychain for keys.
 - [Encryption and sync](#encryption-and-sync) (full design: [DESIGN.md](DESIGN.md))
 - [Finding promises: one interface, two extractors](#finding-promises-one-interface-two-extractors)
 - [What the parser gets wrong](docs/PARSER_LIMITS.md)
+- [Connections: Gmail, Google Calendar, Telegram](#connections-gmail-google-calendar-telegram)
 - [Memory and CPU, measured](#memory-and-cpu-measured)
 - [Test data and results](#test-data-and-results)
 - [Gaps, honestly](#gaps-honestly)
@@ -33,7 +34,9 @@ SQLCipher for storage, the OS keychain for keys.
 | Installers for Windows + Linux/macOS | `npm run desktop:build` locally (Windows: NSIS `.exe` + `.msi`); CI workflow builds Linux (`.deb`, `.AppImage`) and macOS (`.dmg`), see [below](#installers) |
 | ≥ 40 test messages including Hinglish | `testdata/`: 43-line WhatsApp group chat + 9 emails, 24 hand-labelled promises |
 
-Other things it does: full-text search, a People view with "delete everything about this person"
+Other things it does: live **Gmail** and a **Telegram bot** that feed new messages to the same extractor,
+**Add to Google Calendar**, Telegram chat-export import ([Connections](#connections-gmail-google-calendar-telegram)),
+full-text search, a People view with "delete everything about this person"
 (synced as deletions), "delete everything" (wipes the database and VACUUMs), start at login, and an
 optional AI extractor (Groq).
 
@@ -100,7 +103,8 @@ $env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
  │ db.rs    SQLCipher store, FTS5 search, HLC clocks, merge rules, outbox    ai.rs ──► Groq│
  │ sync.rs  seal/open blobs, sync round, pairing (X25519 + HKDF)          (key never leaves│
  │ notify.rs  WinRT toasts with buttons / notify-rust                      Rust)           │
- │ keychain.rs  OS keychain: db key, sync key, Groq key                                    │
+ │ keychain.rs  OS keychain: db key, sync key, Groq key, Google + Telegram sign-ins        │
+ │ connect.rs + google.rs + telegram.rs  Gmail poll, Calendar events, Telegram bot ──► inbox│
  └──────┬─────────────────────────┬──────────────────────────┬─────────────────────────────┘
         │                         │                          │
    ora.db (SQLCipher,        OS keychain               relay folder (ciphertext only)
@@ -154,6 +158,51 @@ Two implementations are registered in `src/extract/index.ts`:
   made from Rust, so the webview never sees it. The import screen says that messages will leave the device.
 
 Adding a local model (Ollama, say) is one more object implementing `Extractor`.
+
+## Connections: Gmail, Google Calendar, Telegram
+
+Main window → **Connections**. Everything is opt-in, runs on this device (there is no Ora server) and asks
+before adding anything.
+
+```
+Gmail (every 30 s) ─┐                                    ┌─ Extractor (same as import) ─┐
+                    ├─► inbox table (SQLCipher) ─► panel ┤                              ├─► "Found in your messages"
+Telegram bot ───────┘   one row per new message          └─ notification if it found one┘    on Today: Add / Not a promise
+(long polling)
+```
+
+- **Google: "Sign in with Google".** OAuth 2.0 for desktop apps: PKCE plus a loopback redirect to
+  `127.0.0.1:<random port>`. The browser shows Google's own consent page; Ora never sees the password. It asks for
+  `gmail.readonly` and `calendar.events`. The refresh token is kept only in the OS keychain, and Disconnect
+  revokes it at Google. Ora reads mail received or sent **after** you connect (not promotions or social), strips
+  quoted replies, and queues each message once. **Add to Google Calendar** (in a promise's ⋯ menu) creates a
+  30-minute event at the due time with a popup 30 minutes before.
+- **Telegram: your own bot.** Each user makes a bot with @BotFather (2 minutes; the steps are in the app) and pastes
+  its token. Ora long-polls the Bot API from this device. The first person to press Start becomes the bot's only
+  user, and anyone else gets "This is someone's private Ora bot." Forward a message to the bot (the original
+  author is kept, so "Yash: kal tak bhej dunga" becomes *Yash owes you*), or type one yourself. A bot only sees
+  what you send it.
+- **Telegram export.** Import → *Telegram export (result.json)*: Telegram Desktop → Export chat history →
+  "Machine-readable JSON". It handles one chat or the full export.
+- **WhatsApp** has no API for personal chats, so it stays an import.
+
+### Connecting Google (once, by whoever builds Ora)
+
+Each app needs one OAuth client; users don't each make one.
+
+1. In [Google Cloud console](https://console.cloud.google.com/), create a project, then enable the **Gmail API**
+   and the **Google Calendar API**.
+2. Set up **OAuth consent screen** → External. Add the scopes `gmail.readonly` and `calendar.events`, and add
+   your testers' Google addresses as **test users**.
+3. Go to **Credentials** → Create credentials → OAuth client ID → **Desktop app**, and download the JSON.
+4. Either build it in, with `ORA_GOOGLE_CLIENT_ID` and `ORA_GOOGLE_CLIENT_SECRET` set when running
+   `npx tauri build` (for desktop clients Google does not treat the secret as confidential; PKCE protects the
+   flow), or, in a self-built copy, use Connections → *Choose Google client file…*, which saves it in the keychain.
+
+**Who can sign in.** `gmail.readonly` is a *restricted* scope. Until the app passes Google's verification
+(including a yearly third-party security assessment), only the test users added in step 2 can sign in (at most
+100), and Google ends their sign-in after 7 days. Calendar alone (`calendar.events`, a *sensitive* scope) needs a
+lighter review.
 
 ## Memory and CPU, measured
 
@@ -229,7 +278,11 @@ real relay folder, pairing including wrong codes).
   actions and the keychain behave differently per desktop environment (e.g. GNOME needs the AppIndicator
   extension for tray icons, and notification buttons depend on the notification daemon).
 - **Installers are unsigned.** Windows SmartScreen and macOS Gatekeeper will warn.
-- **No connectors.** Import is from exported files only; there is no live Gmail/WhatsApp link.
+- **Gmail is not verified by Google**, so only listed test users can sign in, and only for 7 days at a time
+  ([above](#connecting-google-once-by-whoever-builds-ora)). Gmail is polled every 30 s while Ora runs, not pushed.
+- **Telegram sees only what you forward to the bot.** Reading all chats would need a full user sign-in
+  (MTProto, phone number + code), which is not built.
+- **New messages are checked by the on-device rules only**, not the optional AI extractor.
 - **The full main window is a plain React page**, not designed beyond being usable.
 
 ## Credits

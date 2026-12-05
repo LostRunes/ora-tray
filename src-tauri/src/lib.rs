@@ -10,10 +10,13 @@
 //! or SQL access of their own (see capabilities/default.json).
 
 mod ai;
+mod connect;
 mod db;
+mod google;
 mod keychain;
 mod notify;
 mod sync;
+mod telegram;
 
 use db::{Commitment, CommitmentInput, Db, Person};
 use serde::Serialize;
@@ -166,13 +169,13 @@ struct Picked {
     files: Vec<ImportFile>,
 }
 
-const MAX_FILE: u64 = 10 * 1024 * 1024;
+const MAX_FILE: u64 = 50 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
 
-fn read_text(path: &std::path::Path) -> R<String> {
+pub(crate) fn read_text(path: &std::path::Path) -> R<String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.len() > MAX_FILE {
-        return Err(format!("{} is larger than 10 MB", path.display()));
+        return Err(format!("{} is larger than 50 MB", path.display()));
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&bytes).to_string();
@@ -184,8 +187,9 @@ fn read_text(path: &std::path::Path) -> R<String> {
 /// `async` so the blocking dialog doesn't run on the main thread.
 #[tauri::command]
 async fn pick_import(app: AppHandle, kind: String) -> R<Option<Picked>> {
-    if kind == "whatsapp" {
-        let Some(fp) = app.dialog().file().add_filter("WhatsApp export", &["txt"]).blocking_pick_file() else {
+    if kind == "whatsapp" || kind == "telegram" {
+        let (label, ext) = if kind == "telegram" { ("Telegram export (result.json)", "json") } else { ("WhatsApp export", "txt") };
+        let Some(fp) = app.dialog().file().add_filter(label, &[ext]).blocking_pick_file() else {
             return Ok(None);
         };
         let path = fp.into_path().map_err(|e| e.to_string())?;
@@ -497,6 +501,10 @@ pub(crate) fn handle_notification_action(app: &AppHandle, action: &str) {
     let res = match action.split_once(':') {
         Some(("done", id)) => st.db.lock().unwrap().set_done(id, true).map(|_| ()),
         Some(("snooze", id)) => st.db.lock().unwrap().snooze(id, 60).map(|_| ()),
+        Some(("main", view)) => {
+            show_main(app, Some(view));
+            Ok(())
+        }
         _ => {
             show_panel(app, None);
             Ok(())
@@ -848,6 +856,7 @@ pub fn run() {
                 }
             }
             spawn_scheduler(app.handle().clone(), rx);
+            connect::start(app.handle());
             // Started at login (autostart passes --hidden): tray only, no window, as the brief asks.
             // Started by the user (Start menu, desktop icon): show the main window, so it visibly opens.
             if !std::env::args().any(|a| a == "--hidden") && seed.is_none() && remind_in.is_none() {
@@ -909,7 +918,18 @@ pub fn run() {
             pair_check_join,
             hide_window,
             open_main,
-            open_capture
+            open_capture,
+            connect::connections,
+            connect::google_sign_in,
+            connect::google_cancel,
+            connect::google_import_client,
+            connect::google_disconnect,
+            connect::calendar_add,
+            connect::telegram_connect,
+            connect::telegram_disconnect,
+            connect::inbox_list,
+            connect::inbox_dismiss,
+            connect::notify_found
         ])
         .build(tauri::generate_context!())
         .expect("error while building Ora");

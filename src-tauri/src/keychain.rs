@@ -67,3 +67,15 @@ pub fn sync_account(profile: &str) -> String {
 pub fn groq_account() -> String {
     "groq-api-key".into()
 }
+/// The app's Google OAuth client (same for every profile), when not built in.
+pub fn google_client_account() -> String {
+    "google-oauth-client".into()
+}
+/// The user's Google refresh token.
+pub fn google_account(profile: &str) -> String {
+    format!("google-{profile}")
+}
+/// The user's Telegram bot token.
+pub fn telegram_account(profile: &str) -> String {
+    format!("telegram-bot-{profile}")
+}
