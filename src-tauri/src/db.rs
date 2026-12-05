@@ -387,13 +387,17 @@ impl Db {
 
     // ------------------------------------------------ writing rows
 
-    fn write_row(&self, c: &Commitment, reset_notified: bool) -> R<()> {
+    /// `shown_before`: a row inserted here for the first time whose reminder is older than this
+    /// counts as already shown. Local writes pass 0 (never); rows pulled from another device pass
+    /// "10 minutes ago", so pairing doesn't fire a burst of old reminders.
+    fn write_row(&self, c: &Commitment, reset_notified: bool, shown_before: i64) -> R<()> {
         self.conn
             .execute(
                 "INSERT INTO commitments (id, title, notes, person, source, direction, due_at, remind_at,
                                           status, done_at, created_at, updated_at, source_ref,
-                                          hlc, hlc_content, hlc_status, hlc_remind, deleted)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                                          hlc, hlc_content, hlc_status, hlc_remind, deleted, notified)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                         CASE WHEN ?8 IS NOT NULL AND ?8 < ?20 THEN 1 ELSE 0 END)
                  ON CONFLICT(id) DO UPDATE SET
                     title = excluded.title, notes = excluded.notes, person = excluded.person,
                     source = excluded.source, direction = excluded.direction, due_at = excluded.due_at,
@@ -421,7 +425,8 @@ impl Db {
                     c.hlc_status,
                     c.hlc_remind,
                     c.deleted as i64,
-                    reset_notified
+                    reset_notified,
+                    shown_before
                 ],
             )
             .map_err(e)?;
@@ -450,6 +455,12 @@ impl Db {
 
     fn enqueue(&self, c: &Commitment) -> R<()> {
         let payload = serde_json::to_string(c).map_err(e)?;
+        // One pending row per promise: the newest full row replaces older unsent versions, so the
+        // outbox stays small while sync is off, and the text of a deleted promise is not kept
+        // here waiting to be uploaded (its tombstone replaces it).
+        self.conn
+            .execute("DELETE FROM outbox WHERE json_extract(payload, '$.id') = ?1", [&c.id])
+            .map_err(e)?;
         self.conn
             .execute("INSERT INTO outbox(hlc, payload) VALUES (?1, ?2)", params![c.hlc, payload])
             .map(|_| ())
@@ -482,7 +493,7 @@ impl Db {
         c.updated_at = now_ms();
         let reset = old.map(|o| o.remind_at != c.remind_at).unwrap_or(true);
         let tx = self.conn.unchecked_transaction().map_err(e)?;
-        self.write_row(&c, reset)?;
+        self.write_row(&c, reset, 0)?;
         self.enqueue(&c)?;
         tx.commit().map_err(e)?;
         Ok(c)
@@ -558,7 +569,7 @@ impl Db {
         c.hlc_remind = t;
         c.updated_at = now_ms();
         let tx = self.conn.unchecked_transaction().map_err(e)?;
-        self.write_row(&c, false)?;
+        self.write_row(&c, false, 0)?;
         self.enqueue(&c)?;
         tx.commit().map_err(e)?;
         Ok(())
@@ -645,15 +656,6 @@ impl Db {
         Ok(rows.len())
     }
 
-    pub fn cursor(&self, device: &str) -> R<String> {
-        Ok(self
-            .conn
-            .query_row("SELECT last_file FROM sync_cursors WHERE device=?1", [device], |r| r.get(0))
-            .optional()
-            .map_err(e)?
-            .unwrap_or_default())
-    }
-
     pub fn set_cursor(&self, device: &str, last: &str) -> R<()> {
         self.conn
             .execute(
@@ -663,6 +665,12 @@ impl Db {
             )
             .map(|_| ())
             .map_err(e)
+    }
+
+    pub fn cursors(&self) -> R<std::collections::HashMap<String, String>> {
+        let mut st = self.conn.prepare("SELECT device, last_file FROM sync_cursors").map_err(e)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)
     }
 
     pub fn reset_cursors(&self) -> R<()> {
@@ -681,7 +689,7 @@ impl Db {
         }
         let Some(local) = self.get(&r.id)? else {
             let tx = self.conn.unchecked_transaction().map_err(e)?;
-            self.write_row(r, true)?;
+            self.write_row(r, true, now_ms() - 10 * 60_000)?;
             tx.commit().map_err(e)?;
             return Ok(true);
         };
@@ -719,7 +727,7 @@ impl Db {
         }
         m.updated_at = m.updated_at.max(r.updated_at);
         let tx = self.conn.unchecked_transaction().map_err(e)?;
-        self.write_row(&m, m.remind_at != local.remind_at)?;
+        self.write_row(&m, m.remind_at != local.remind_at, 0)?;
         tx.commit().map_err(e)?;
         Ok(true)
     }

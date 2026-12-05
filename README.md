@@ -1,75 +1,212 @@
-# Ora desktop: prototype
+# Ora Tray
 
-A working prototype of a desktop app for Ora, the "second brain" that tracks what you said you'd do.
-Built with **Tauri 2 + Rust + React/TypeScript** to answer the interview question "If you were to build Ora desktop, how would you?"
+A small desktop app that keeps track of what you promised and what others promised you. It lives in the
+system tray, catches promises from a one-line box or from an exported WhatsApp chat or email folder, and
+reminds you with a native notification you can act on. Everything stays on your devices, encrypted, and
+syncs between them end to end.
 
-It is local-first: everything is stored in SQLite on the computer, and sync between devices is end-to-end encrypted.
+Built for the Project Ora **Desktop Developer Intern** assignment. Stack: **Tauri 2 (Rust) + React/TypeScript**,
+SQLCipher for storage, the OS keychain for keys.
 
-> Prototype, not a product. The connectors (Gmail, WhatsApp, ring) are simulated with "paste a chat or email".
-> The sync relay is a shared folder that stands in for a server. See "What's simulated" below.
+- [What it does](#what-it-does)
+- [Build and run](#build-and-run)
+- [Architecture](#architecture)
+- [Encryption and sync](#encryption-and-sync) (full design: [DESIGN.md](DESIGN.md))
+- [Finding promises: one interface, two extractors](#finding-promises-one-interface-two-extractors)
+- [What the parser gets wrong](docs/PARSER_LIMITS.md)
+- [Memory and CPU, measured](#memory-and-cpu-measured)
+- [Test data and results](#test-data-and-results)
+- [Gaps, honestly](#gaps-honestly)
 
-## Run it
+## What it does
 
-```powershell
+| Brief | Where |
+|---|---|
+| Tray app, no window by default; click the icon for a small panel of open promises sorted by due date | Left-click the tray icon. The panel opens next to the icon, hides when it loses focus. Right-click for the menu |
+| Global hotkey opens a one-line capture box | **Ctrl+Shift+Space** anywhere. Live preview of person and due date; Enter saves, Esc closes |
+| "Send the deck to Yash by Friday 5pm" → person Yash, due this Friday 17:00 | `src/parse.ts`, test `the brief's example` in `src/parse.test.ts`. What it gets wrong: [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md) |
+| Import a WhatsApp `.txt` or a folder of `.eml` files, rule-based, behind an interface an AI model can replace | Tray menu → *Import chat or emails…*. Review every candidate before saving. `src/extract/` |
+| SQLite encrypted at rest, key in the OS keychain, never in a file | SQLCipher (`src-tauri/src/db.rs`), keys in Windows Credential Manager / macOS Keychain / Secret Service (`keychain.rs`). No file fallback |
+| Native notifications with **Done** and **Snooze 1 hour** that work from the notification | `src-tauri/src/notify.rs`: WinRT toast buttons on Windows, notify-rust actions on Linux/macOS |
+| Idle memory < 200 MB, CPU near 0 | [Measured below](#memory-and-cpu-measured) |
+| Pairing, encrypted sync, conflict handling | Settings → *Devices*. [DESIGN.md](DESIGN.md) §4 to §6, tests in `db.rs` and `sync.rs` |
+| Installers for Windows + Linux/macOS | `npm run desktop:build` locally (Windows: NSIS `.exe` + `.msi`); CI workflow builds Linux (`.deb`, `.AppImage`) and macOS (`.dmg`), see [below](#installers) |
+| ≥ 40 test messages including Hinglish | `testdata/`: 43-line WhatsApp group chat + 9 emails, 24 hand-labelled promises |
+
+Other things it does: full-text search, a People view with "delete everything about this person"
+(synced as deletions), "delete everything" (wipes the database and VACUUMs), start at login, and an
+optional AI extractor (Groq).
+
+## Build and run
+
+Prerequisites: Node 20+, Rust stable, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+for your OS (on Windows: WebView2, which Windows 11 already has, and the MSVC build tools).
+SQLCipher and OpenSSL are compiled from source by `rusqlite`'s `bundled-sqlcipher-vendored-openssl`
+feature, which needs **Perl** on the build machine (Windows: [Strawberry Perl](https://strawberryperl.com/);
+macOS and Linux already have it). The first build takes a while because of that.
+
+```sh
 npm install
-npm run desktop          # tauri dev: Vite on :1420 + the Rust app
-npm run desktop:build    # release build + installers in src-tauri/target/release/bundle/
-npm test                 # TypeScript tests (parser, extractor, Ask Ora)
-cd src-tauri; cargo test # Rust tests (DB, search, HLC, sync, encryption)
-npm run dev              # UI only in a browser, with mock data
+npm run desktop            # dev: Vite + the Rust app with hot reload
+npm run desktop:build      # release build + installers in src-tauri/target/release/bundle/
+npm test                   # TypeScript tests: date parser, extractor, importers
+npm run eval               # extractor precision/recall on testdata/
+cd src-tauri && cargo test # Rust tests: encryption, merge rules, sync, pairing
+npm run dev                # UI only, in a browser, with mock data (no Rust)
 ```
 
-**Demo two-device sync on one machine** (PowerShell):
+Linux also needs a Secret Service (GNOME Keyring or KWallet) running, because the keys live there.
+
+**Try sync on one machine.** Two profiles keep separate databases and keys:
 
 ```powershell
-$env:ORA_PROFILE = "phone"; .\src-tauri\target\release\ora-desktop.exe
+# second "device" next to the normal one (PowerShell)
+$env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
 ```
 
-1. Open Settings on both windows.
-2. Copy the pairing code from the main window ("Show my code") and paste it into the "phone" window, then click **Pair**.
-3. Turn **Automatic sync** on in both windows, or press **Sync now**.
-4. Edits made in one window show up in the other.
+1. Settings → choose the same **relay folder** on both (any folder; in real use a Syncthing/OneDrive/Dropbox
+   folder or a USB stick).
+2. On the first: **Show a code**. On the second: **Enter a code**, type it.
+3. Both screens show six safety words. If they match, press **They match** on the first.
+4. Edits now appear on the other device within 30 seconds (or press *Sync now* in the tray menu).
 
-## Features
+`--seed-demo=100` fills an empty profile with 100 sample promises (used for the measurements).
 
-| Area | What it does |
-|---|---|
-| Today | Overdue / due today / you owe / owed to you, grouped list |
-| Quick add | Natural language: "Send Yash the deck by Friday 6pm" gives the title, the person, a due date and a reminder 30 min before. Ctrl+N, or **Ctrl+Shift+Space from anywhere** |
-| Search | As-you-type full-text search (SQLite FTS5, prefix matching, bm25 ranking), Ctrl+K |
-| Ask Ora | "What do I owe Srushti?", "What's overdue?", "Who am I waiting on?"; falls back to search |
-| People | Per-person balance; **delete everything about a person** |
-| Connections | Gmail / WhatsApp / ring / Calendar / Outlook / Slack: connect, **pause**, **remove access** (keep or delete its data). Paused sources are refused in Rust, not just hidden in the UI |
-| Paste a chat or email | On-device extractor finds promises ("I'll send you the deck tonight"); you approve each one |
-| Reminders | Background thread fires OS notifications plus an in-app banner (Done / 1 hour); snooze |
-| Tray | Click to show or hide; menu: Open, Quick add, Pause all connections, Sync now, Quit. Closing the window keeps Ora in the tray |
-| System | Single instance, launch at login (starts hidden), global shortcut |
-| Sync | Outbox, then each change is encrypted (XChaCha20-Poly1305) and written to the relay; pulling decrypts and merges by HLC, last writer wins; deletes sync as tombstones |
-| Privacy | Sync key in the OS keychain (Windows Credential Manager / macOS Keychain); `secure_delete`; delete-everything ends with `VACUUM`; strict CSP; the webview gets only `core:default` |
+### Installers
 
-## Layout
+| OS | How | Output |
+|---|---|---|
+| Windows 10/11 | `npm run desktop:build` (built and tested here) | `bundle/nsis/Ora Tray_0.1.0_x64-setup.exe`, `bundle/msi/Ora Tray_0.1.0_x64_en-US.msi` |
+| Linux | `npm run desktop:build` on Ubuntu 22.04+ (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`) or the CI workflow | `.deb`, `.AppImage` |
+| macOS | `npm run desktop:build` on a Mac, or the CI workflow | `.dmg` (unsigned: right-click → Open the first time) |
+
+`.github/workflows/build.yml` builds all three on GitHub Actions and attaches them to the run.
+
+## Architecture
 
 ```
-src/                     React + TypeScript UI
-  App.tsx                all screens and dialogs
-  api.ts                 the only bridge to Rust (invoke + events); browser mock
-  parse.ts               quick-add parser, promise extractor, Ask Ora (on-device)
-  parse.test.ts          8 tests
-src-tauri/
-  src/lib.rs             Tauri commands, tray, global shortcut, autostart, reminder + sync thread
-  src/db.rs              SQLite schema + migrations, FTS5, HLC, outbox, last-writer-wins merge, 5 tests
-  src/sync.rs            encryption, pairing code, keychain, relay push/pull, 2 tests
-  capabilities/default.json   webview permissions (core only)
-  tauri.conf.json        window, CSP, bundle (NSIS + MSI)
+ ┌──────────────────────────── WebView (React + TypeScript) ─────────────────────────────┐
+ │  Panel (#panel)        Capture (#capture)        Main window (#list/#import/#settings)  │
+ │  open promises         one-line box + preview    import review, people, pairing         │
+ │                                                                                        │
+ │  parse.ts  date + person parser        extract/  Extractor interface                   │
+ │  importers/ WhatsApp .txt, .eml        ├─ rules.ts   on-device regex rules (default)    │
+ │                                        └─ groq.ts    AI model, optional ───────┐       │
+ └───────────────────────────────▲─────────────────────────────────────────────────│─────┘
+                     invoke() commands │ events (data-changed, sync-status)          │ prompt only
+ ┌───────────────────────────────▼─────────────── Rust (Tauri 2) ─────────────────▼──────┐
+ │ lib.rs   tray icon + menu, global hotkey, windows, commands, scheduler thread          │
+ │ db.rs    SQLCipher store, FTS5 search, HLC clocks, merge rules, outbox    ai.rs ──► Groq│
+ │ sync.rs  seal/open blobs, sync round, pairing (X25519 + HKDF)          (key never leaves│
+ │ notify.rs  WinRT toasts with buttons / notify-rust                      Rust)           │
+ │ keychain.rs  OS keychain: db key, sync key, Groq key                                    │
+ └──────┬─────────────────────────┬──────────────────────────┬─────────────────────────────┘
+        │                         │                          │
+   ora.db (SQLCipher,        OS keychain               relay folder (ciphertext only)
+   AES-256 pages)            (Credential Manager,      <relay>/<device-id>/<hlc>.<seq>.ora
+                              Keychain, Secret Service) <relay>/_pairing/<id>.req|.resp
 ```
 
-## What's simulated, and what production would do
+- **Three windows, one bundle.** The panel and capture box are created hidden at start and reused, so they
+  open instantly. The main window is created only when needed and **destroyed** on close, which ends its
+  renderer process; that matters for idle memory.
+- **The scheduler** is one Rust thread that sleeps on a channel until the next reminder or the next sync,
+  at most a minute at a time (so reminders are on time after the laptop sleeps). No timers in the webview.
+- **Notifications are Rust.** A click on *Done* or *Snooze 1 hour* calls straight into the store; no window opens.
 
-| Prototype | Production |
-|---|---|
-| Paste text into the extractor | OAuth (PKCE) connectors with tokens in the keychain, background fetch, incremental cursors |
-| Rule-based extractor | On-device small model (or a paid, no-training LLM API with user consent) with a confidence score; the user still approves |
-| Shared folder relay | HTTPS relay storing encrypted blobs per device, plus push to wake devices |
-| Pairing code = the shared key | X25519 key exchange over a QR code; per-device keys, key rotation, revoking a device |
-| Whole-row last-writer-wins | Per-field merge or CRDT for notes; op-log compaction |
-| Unsigned build | Authenticode / MSIX signing on Windows; Developer ID + notarization on macOS; Tauri updater with signed update manifests; CI on GitHub Actions (Windows + macOS runners) |
+## Encryption and sync
+
+Short version; the full design with the threat model is in **[DESIGN.md](DESIGN.md)**.
+
+- **At rest**: SQLCipher, 32-byte random key per profile, stored only in the OS keychain. If the keychain is
+  unavailable the app shows an error and quits instead of writing a key file. A test checks that the file has
+  no SQLite header, no plaintext, and can't be opened with another key.
+- **On the wire**: each change is one blob `ORA1 | nonce | XChaCha20-Poly1305(sync key, row JSON, AAD = author
+  device id)`. The relay is a folder, so any file transport works and only ever holds ciphertext.
+- **Pairing**: device A shows `ORA1-<X25519 public key>-<6 digits>`. B types it, both derive a one-time key with
+  X25519 + HKDF (salted with the digits), B proves it knows the code with an HMAC, both screens show six
+  safety words derived from both public keys, and after the user confirms on A, A sends the group sync key
+  encrypted with the one-time key. The code never touches the relay; the pairing keys never touch the disk.
+- **Conflicts**: every row has three field groups (content, status, reminder), each with its own hybrid logical
+  clock. Merge is last-writer-wins *per group*, so "done on the laptop" and "typo fixed on the other device"
+  both survive. Deletes are tombstones and always win (privacy). Each rule has a test (DESIGN.md §5).
+
+## Finding promises: one interface, two extractors
+
+```ts
+// src/extract/types.ts
+interface Extractor {
+  id: string; label: string; offline: boolean;
+  extract(messages: ChatMessage[], me: string[]): Promise<Candidate[]>;
+}
+```
+
+The importers turn a WhatsApp export or `.eml` files into `ChatMessage[]`; an extractor turns those into
+`Candidate[]` (title, person, direction, due date, quote, confidence); the import screen shows them for review.
+Two implementations are registered in `src/extract/index.ts`:
+
+- **On-device rules** (default, `rules.ts`): English + Hinglish regexes for first-person promises ("I'll send",
+  "bhej dungi"), requests ("can you…", "kar dena"), hedges, sarcasm, negation, moved dates ("Friday nahi,
+  Monday tak") and request/answer pairs.
+- **AI model** (`groq.ts`, optional): the same messages to Groq's `openai/gpt-oss-120b` with a JSON-only
+  prompt. Off until the user pastes a Groq key in Settings; the key is stored in the keychain and the request is
+  made from Rust, so the webview never sees it. The import screen says that messages will leave the device.
+
+Adding a local model (Ollama, say) is one more object implementing `Extractor`.
+
+## Memory and CPU, measured
+
+MEASUREMENTS_GO_HERE
+
+## Test data and results
+
+`testdata/whatsapp_chat.txt` is a 43-line WhatsApp group export ("Launch squad", four people, Android format)
+in mixed English and Hinglish, with media lines, a deleted message, multi-line messages, hedges, sarcasm, a
+moved date and a cancellation. `testdata/emails/` has 9 `.eml` files: plain and multipart, base64 and
+quoted-printable, an RFC 2047 subject, a reply with quoted history, a forward, a Hinglish email, a newsletter,
+and one with no promise at all. `testdata/expected.json` labels the 24 real promises (direction, person,
+due day). All of it is synthetic and written by me.
+
+`npm run eval` scores an extractor against those labels:
+
+| Extractor | Precision | Recall | F1 | Due day right | Person right | Time (46 messages) |
+|---|---|---|---|---|---|---|
+| On-device rules | 96% (24/25) | 100% (24/24) | 98% | 21/22 | 24/24 | 42 ms |
+| AI model (Groq, `openai/gpt-oss-120b`) | 94% (16/17) | 67% (16/24) | 78% | 13/15 | 12/16 | 13.9 s |
+
+The one rules false positive is a maintenance newsletter ("We will be performing maintenance on Saturday"),
+and the one wrong due date is "by next Monday" (see the parser limits). The AI model is careful: it
+rarely invents a promise, but it misses requests ("could you share…"), short Hinglish promises ("kal ka
+standup main le lungi") and often leaves the person empty in a group chat. Its prompt went through two
+versions (recall 50% → 67%); it is run at temperature 0, but results can still vary a little between runs.
+
+**Read the rules row with care:** I wrote the test data *and* the rules, and fixed the rules until they did well
+on it. On real chats they will do worse. The AI row is the more honest guess of real-world quality.
+Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
+
+Tests: `npm test` (26 TypeScript tests: parser, extractor, importers, including an end-to-end score
+threshold) and `cargo test` (21 Rust tests: encryption, every merge rule, clock skew, sync through a
+real relay folder, pairing including wrong codes).
+
+## Gaps, honestly
+
+- **Sync transport is a folder.** No LAN discovery or hosted relay; the blob format would not change for either.
+- **No key rotation and no way to remove a paired device.** A device keeps the group key once paired.
+- **The relay is never compacted**; blobs accumulate. Fine for months of personal use, not forever.
+- **Windows toast buttons need the app running.** Done/Snooze are handled by the running process. If Ora
+  was quit, clicking a button in Action Center does not mark the item (it would need a COM activator or a
+  protocol handler, not built).
+- **Parser limits** are real and listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md): "next Friday" is
+  ambiguous, numeric dates and ranges are not parsed, lowercase names are missed, time zones ignored.
+- **Rule extractor numbers are tuned to my own test data** (see above).
+- **Linux and macOS builds are made in CI and were not tested by hand**; the tray, notifications with
+  actions and the keychain behave differently per desktop environment (e.g. GNOME needs the AppIndicator
+  extension for tray icons, and notification buttons depend on the notification daemon).
+- **Installers are unsigned.** Windows SmartScreen and macOS Gatekeeper will warn.
+- **No connectors.** Import is from exported files only; there is no live Gmail/WhatsApp link.
+- **The full main window is a plain React page**, not designed beyond being usable.
+
+## Credits
+
+Tauri, rusqlite + SQLCipher, RustCrypto (`chacha20poly1305`, `hkdf`, `hmac`, `sha2`), `x25519-dalek`, `keyring`,
+`tauri-winrt-notification`, `notify-rust`, React, Vite. Development was assisted by Claude (Anthropic).

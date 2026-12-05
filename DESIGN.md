@@ -1,7 +1,7 @@
 # Ora Tray: encryption, pairing, sync and conflicts
 
 This is the design of the part the assignment calls "the hard part". Code: `src-tauri/src/db.rs` (store and merge),
-`sync.rs` (sync and pairing), `keychain.rs` (keys). Tests sit next to the code (`cargo test`, 19 tests).
+`sync.rs` (sync and pairing), `keychain.rs` (keys). Tests sit next to the code (`cargo test`).
 
 ## 1. Goals and non-goals
 
@@ -56,20 +56,30 @@ everything it has seen, **even if its wall clock is wrong** (test `a_slow_clock_
 uses a clock 10 minutes slow). The device id breaks exact ties, so every device picks the same winner.
 
 ### 4.2 Outbox and blobs
-Each local write stamps the changed groups with a new HLC and appends the full row (JSON) to an `outbox` table
-in the same transaction. A sync round:
+Each local write stamps the changed groups with a new HLC and puts the full row (JSON) in an `outbox` table
+in the same transaction. The outbox keeps **one row per promise**: a newer version replaces an unsent older one,
+so it stays small while sync is off, and after a delete only the tombstone waits there, not the deleted text.
+A sync round has three steps, and the database lock is held only for the first and last, so a slow network
+folder never freezes the app:
 
-1. **Push**: every outbox row becomes one file `relay/<my-device-id>/<hlc>.<seq>.ora`, written to a `.tmp` name and
-   renamed (so readers never see half a file). Then the outbox is cleared.
-2. **Pull**: for each other device folder, read the files whose names sort after the last one read (`sync_cursors`),
-   decrypt, and merge (§5).
+1. **Plan** (locked): read the outbox and the per-device cursors.
+2. **Transfer** (no lock): every outbox row becomes one file `relay/<my-device-id>/<hlc>.<seq>.ora`, written to a
+   `.tmp` name and renamed (so readers never see half a file). Then, for each other device folder, read the files
+   whose names sort after that device's cursor **minus 24 hours**, and decrypt them. The look-back is there
+   because OneDrive, Dropbox or Syncthing may deliver a newer file before an older one; re-reading is harmless
+   because merging is idempotent.
+3. **Apply** (locked): clear the pushed outbox rows, merge each row (§5), move the cursors forward.
+
+A file that can't be read yet (a cloud placeholder, a locked file), is larger than 256 KB, doesn't decrypt or
+doesn't parse is **counted and skipped**; it never stops the round or blocks the files after it. Row ids
+from the relay must look like UUIDs, because they end up in notification arguments.
 
 Blob format: `"ORA1" | 24-byte random nonce | XChaCha20-Poly1305(sync key, row JSON, AAD = author device id)`.
 - XChaCha20's 192-bit random nonces make nonce reuse a non-issue without any counter state.
 - The AAD binds each blob to the folder it came from: a blob copied into another device's folder fails to decrypt.
 - Tampering with any byte fails authentication (test `seal_open_roundtrip_and_tamper`).
 - A blob that doesn't decrypt (a device that isn't in the group, or old data from before pairing) is **counted and
-  never applied**. The cursor stops there, so it can be read later if that device joins.
+  never applied**. Joining a group resets the cursors, so everything is read again with the new key.
 
 Automatic sync runs every 30 s while sync is on. That is the only periodic work Ora does (§7).
 
@@ -131,7 +141,10 @@ What each piece stops:
   know A or c, so their HMAC fails. A accepts at most 5 bad requests and one invite lasts 10 minutes. Even
   with c guessed they would still need A, which only exists on A's screen.
 - **A man in the middle who learned the code** (shoulder-surfing) and swaps B's request for their own: the safety
-  words then differ (they depend on both public keys), and the user doesn't confirm on A.
+  words then differ (they depend on both public keys), and the user doesn't confirm on A. The words are six
+  words from a 64-word list (36 bits), so finding a key pair that happens to give the same words would take
+  about 2^36 X25519 operations, far longer than the 10 minutes an invite lives.
+- **Junk on the relay**: a `.resp` that doesn't decrypt is deleted and B keeps waiting for the real one.
 - Forward secrecy for the pairing itself: the X25519 keys are ephemeral and never stored.
 
 The 6 digits are not the security on their own. They stop blind attempts, and they make the derived key depend on
@@ -142,8 +155,9 @@ sync key and hands it over the same way.
 
 ## 7. Idle cost (why the CPU stays near 0)
 
-- One background thread sleeps on a channel until the **next reminder time** (or 6 h if there is none), or the
-  next sync (every 30 s, only when sync is on). Any data change wakes it to re-plan. No polling timers in Rust.
+- One background thread sleeps on a channel until the **next reminder time** or the next sync (every 30 s, only
+  when sync is on), and never longer than 60 s: a channel timeout doesn't count time the computer was asleep,
+  so a longer sleep would make reminders late after a laptop wakes up. Any data change wakes it to re-plan.
 - The panel and capture windows are created hidden at start and reused. The full window is created on demand and
   **destroyed** when closed, so its WebView2 renderer process exits.
 - The UI does no work while hidden: React re-renders only on `data-changed` events, plus one 60-second "now" tick in the panel.
@@ -154,7 +168,8 @@ sync key and hands it over the same way.
 - **No key rotation and no device removal.** A device that was paired keeps the group key. Revoking needs a new
   group key wrapped for each remaining device. It's designed for (the sync key is already separate from
   the pairing keys) but not built.
-- **The relay grows forever.** Blobs are never compacted. A real relay would keep a snapshot per device plus the
+- **The relay grows forever.** Blobs are never compacted, and old blobs still hold old versions (readable
+  by anyone with the group key). A real relay would keep a snapshot per device plus the
   newest changes.
 - **Relay = folder only.** A LAN transport (mDNS discovery + TCP, same blobs) or a small HTTPS blob store would be
   the next step. The blob format and the merge don't change.

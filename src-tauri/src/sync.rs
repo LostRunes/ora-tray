@@ -24,6 +24,7 @@ use hmac::{Hmac, Mac};
 use rand::{Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -64,70 +65,143 @@ pub struct SyncReport {
     pub pulled: usize,
     pub applied: usize,
     pub undecryptable: usize,
+    /// unreadable for now (cloud placeholder, locked, too big) or not a valid row
+    pub skipped: usize,
     pub peers: Vec<String>,
 }
 
-/// One sync round: push our outbox, then pull every other device's new blobs.
-pub fn sync(db: &mut Db, key: &Key, relay: &Path) -> Result<SyncReport, String> {
+/// Blobs are one promise row each; anything bigger is not ours (or is an attack on memory).
+const MAX_BLOB: u64 = 256 * 1024;
+/// Cloud folders (OneDrive, Dropbox, Syncthing) don't deliver files in name order, so each round
+/// re-reads a peer's blobs from up to this far before the cursor. Re-applying is a no-op (merge
+/// is idempotent), so this only costs a few decryptions.
+const LOOKBACK_MS: i64 = 24 * 3_600_000;
+
+/// What a sync round needs from the database, taken under the lock.
+pub struct Plan {
+    device: String,
+    outbox: Vec<(i64, String, String)>,
+    cursors: HashMap<String, String>,
+}
+
+/// What the relay gave back, gathered without the database lock.
+pub struct Fetched {
+    pushed_upto: Option<i64>,
+    rows: Vec<(String, String, Commitment)>, // peer, file name, row
+    rep: SyncReport,
+}
+
+pub fn plan(db: &Db) -> Result<Plan, String> {
+    Ok(Plan { device: db.device.clone(), outbox: db.outbox()?, cursors: db.cursors()? })
+}
+
+/// The file I/O of a round: write our outbox, read every other device's new blobs. Touches no
+/// database, so a slow network folder never blocks the app. A file that can't be read, is too
+/// big, doesn't decrypt or doesn't parse is counted and skipped; it never stops the round.
+pub fn transfer(p: &Plan, key: &Key, relay: &Path) -> Result<Fetched, String> {
     let mut rep = SyncReport::default();
-    let mine = relay.join(&db.device);
+    let mine = relay.join(&p.device);
     fs::create_dir_all(&mine).map_err(|e| format!("relay folder: {e}"))?;
 
-    // push
-    let out = db.outbox()?;
-    if let Some((last_seq, _, _)) = out.last() {
-        for (seq, hlc, payload) in &out {
-            let blob = seal(key, payload.as_bytes(), db.device.as_bytes());
-            // seq suffix keeps two writes in the same HLC tick distinct and ordered;
-            // write-then-rename so a reader never sees half a file.
-            let tmp = mine.join(format!("{hlc}.{seq:08}.tmp"));
-            fs::write(&tmp, blob).map_err(|e| e.to_string())?;
-            fs::rename(&tmp, mine.join(format!("{hlc}.{seq:08}.ora"))).map_err(|e| e.to_string())?;
-            rep.pushed += 1;
-        }
-        db.clear_outbox_upto(*last_seq)?;
+    // push. The seq suffix keeps two writes in the same HLC tick distinct and ordered;
+    // write-then-rename so a reader never sees half a file.
+    for (seq, hlc, payload) in &p.outbox {
+        let blob = seal(key, payload.as_bytes(), p.device.as_bytes());
+        let tmp = mine.join(format!("{hlc}.{seq:08}.tmp"));
+        fs::write(&tmp, blob).map_err(|e| format!("relay write: {e}"))?;
+        fs::rename(&tmp, mine.join(format!("{hlc}.{seq:08}.ora"))).map_err(|e| format!("relay write: {e}"))?;
+        rep.pushed += 1;
     }
 
     // pull
-    for entry in fs::read_dir(relay).map_err(|e| e.to_string())?.flatten() {
+    let mut rows = Vec::new();
+    for entry in fs::read_dir(relay).map_err(|e| format!("relay folder: {e}"))?.flatten() {
         let peer = entry.file_name().to_string_lossy().to_string();
-        if peer == db.device || peer.starts_with('_') || !entry.path().is_dir() {
+        if peer == p.device || peer.starts_with('_') || !entry.path().is_dir() {
             continue;
         }
-        let cursor = db.cursor(&peer)?;
-        let mut files: Vec<String> = fs::read_dir(entry.path())
-            .map_err(|e| e.to_string())?
+        let cursor = p.cursors.get(&peer).cloned().unwrap_or_default();
+        let from = lookback(&cursor);
+        let Ok(dir) = fs::read_dir(entry.path()) else { continue };
+        let mut files: Vec<String> = dir
             .flatten()
             .map(|f| f.file_name().to_string_lossy().to_string())
-            .filter(|n| n.ends_with(".ora") && n.as_str() > cursor.as_str())
+            .filter(|n| n.ends_with(".ora") && n.as_str() > from.as_str())
             .collect();
         files.sort();
         let mut readable = true;
         for name in files {
-            let blob = fs::read(entry.path().join(&name)).map_err(|e| e.to_string())?;
-            match open(key, &blob, peer.as_bytes()) {
-                Ok(plain) => {
-                    let c: Commitment = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+            let path = entry.path().join(&name);
+            let ok_size = fs::metadata(&path).map(|m| m.len() <= MAX_BLOB).unwrap_or(false);
+            let Some(blob) = ok_size.then(|| fs::read(&path).ok()).flatten() else {
+                rep.skipped += 1; // not downloaded yet, locked, or too big: try again next round
+                continue;
+            };
+            let row = open(key, &blob, peer.as_bytes()).ok();
+            let Some(row) = row else {
+                // Not in our sync group (or not yet: after pairing the cursors are reset and
+                // these are read again). Never applied.
+                rep.undecryptable += 1;
+                readable = false;
+                continue;
+            };
+            match serde_json::from_slice::<Commitment>(&row) {
+                Ok(c) if valid_id(&c.id) => {
                     rep.pulled += 1;
-                    if db.apply_remote(&c)? {
-                        rep.applied += 1;
-                    }
-                    db.set_cursor(&peer, &name)?;
+                    rows.push((peer.clone(), name, c));
                 }
-                Err(_) => {
-                    // Not in our sync group (or not yet). Keep the cursor here so these can
-                    // be read after pairing, and don't apply anything.
-                    rep.undecryptable += 1;
-                    readable = false;
-                    break;
-                }
+                _ => rep.skipped += 1,
             }
         }
         if readable {
             rep.peers.push(peer);
         }
     }
+    Ok(Fetched { pushed_upto: p.outbox.last().map(|o| o.0), rows, rep })
+}
+
+/// Merge what was fetched and move the cursors, under the database lock.
+pub fn apply(db: &mut Db, f: Fetched) -> Result<SyncReport, String> {
+    let mut rep = f.rep;
+    if let Some(seq) = f.pushed_upto {
+        db.clear_outbox_upto(seq)?;
+    }
+    let mut cursors = db.cursors()?;
+    for (peer, name, c) in f.rows {
+        if db.apply_remote(&c)? {
+            rep.applied += 1;
+        }
+        let cur = cursors.entry(peer.clone()).or_default();
+        if name > *cur {
+            db.set_cursor(&peer, &name)?;
+            *cur = name;
+        }
+    }
     Ok(rep)
+}
+
+/// One sync round in one go (tests; the app runs the three steps with the lock released
+/// around `transfer`).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn sync(db: &mut Db, key: &Key, relay: &Path) -> Result<SyncReport, String> {
+    let p = plan(db)?;
+    let f = transfer(&p, key, relay)?;
+    apply(db, f)
+}
+
+/// Ids are UUIDs (or hex). Anything else from the relay is refused: ids end up in toast XML
+/// and notification arguments.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// The file name to read from: the cursor moved back by LOOKBACK_MS. Names start with the
+/// 13-digit wall-clock part of the HLC, so this is a string compare.
+fn lookback(cursor: &str) -> String {
+    match cursor.get(..13).and_then(|ms| ms.parse::<i64>().ok()) {
+        Some(ms) => format!("{:013}", (ms - LOOKBACK_MS).max(0)),
+        None => String::new(),
+    }
 }
 
 /// Remove this device's own blobs from the relay (used after joining a new sync group:
@@ -185,7 +259,10 @@ const WORDS: [&str; 64] = [
 /// (so nobody on the relay swapped B's key for their own).
 pub fn safety_words(pub_a: &[u8; 32], pub_b: &[u8; 32]) -> String {
     let h = Sha256::digest([pub_a.as_slice(), pub_b].concat());
-    h[..4].iter().map(|b| WORDS[(*b as usize) % 64]).collect::<Vec<_>>().join(" ")
+    // 6 words x 6 bits = 36 bits. An attacker who learned the code and controls the relay would
+    // have to find a key pair matching these words: ~2^36 X25519 operations, far longer than
+    // the 10-minute life of an invite.
+    h[..6].iter().map(|b| WORDS[(*b as usize) % 64]).collect::<Vec<_>>().join(" ")
 }
 
 /// State on the device that shows the code (A). Lives in memory only.
@@ -328,9 +405,10 @@ impl Joining {
     pub fn poll(&self, relay: &Path) -> Result<Option<Key>, String> {
         let path = pairing_dir(relay).join(format!("{}.resp", self.id));
         let Ok(blob) = fs::read(&path) else { return Ok(None) };
-        let plain = open(&self.kek, &blob, format!("ora-tray pair response {}", self.id).as_bytes())
-            .map_err(|_| "The other device's answer could not be decrypted".to_string())?;
+        let plain = open(&self.kek, &blob, format!("ora-tray pair response {}", self.id).as_bytes());
         let _ = fs::remove_file(&path);
+        // Junk planted on the relay (or a half-synced file): drop it and keep waiting for the real one.
+        let Ok(plain) = plain else { return Ok(None) };
         let key: Key = plain.try_into().map_err(|_| "The received sync key has the wrong length".to_string())?;
         Ok(Some(key))
     }
@@ -444,5 +522,45 @@ mod tests {
         assert_eq!(la, lb);
         let off = la.iter().find(|x| x.id == c.id).unwrap();
         assert_eq!((off.title.as_str(), off.status.as_str()), ("Plan the offsite in Goa", "done"));
+    }
+
+    #[test]
+    fn files_delivered_out_of_order_and_junk_do_not_lose_changes() {
+        let relay = tempfile::tempdir().unwrap();
+        let key = new_key();
+        let mut a = Db::open_in_memory().unwrap();
+        let mut b = Db::open_in_memory().unwrap();
+        let first = a.upsert(input("First promise", "Yash")).unwrap();
+        sync(&mut a, &key, relay.path()).unwrap();
+        // Hide the first blob, as a cloud folder that hasn't downloaded it yet would.
+        let dir = relay.path().join(&a.device);
+        let f1 = fs::read_dir(&dir).unwrap().flatten().next().unwrap().path();
+        let hidden = relay.path().join("hidden.ora");
+        fs::rename(&f1, &hidden).unwrap();
+        let second = a.upsert(input("Second promise", "Priya")).unwrap();
+        sync(&mut a, &key, relay.path()).unwrap();
+        // A junk file that sorts before everything else, and one that is far too big.
+        fs::write(dir.join("0000000000001-0000-x.00000000.ora"), b"junk").unwrap();
+        fs::write(dir.join("9999999999998-0000-x.00000000.ora"), vec![0u8; 300 * 1024]).unwrap();
+        let r = sync(&mut b, &key, relay.path()).unwrap();
+        assert!(b.get(&second.id).unwrap().is_some(), "the newer file is read");
+        assert!(r.undecryptable >= 1 && r.skipped >= 1, "junk is counted, not fatal: {r:?}");
+        // Now the older file arrives; its name is below the cursor but inside the look-back window.
+        fs::rename(&hidden, &f1).unwrap();
+        sync(&mut b, &key, relay.path()).unwrap();
+        assert!(b.get(&first.id).unwrap().is_some(), "the late file is still read");
+    }
+
+    #[test]
+    fn the_outbox_keeps_one_row_per_promise_and_no_deleted_text() {
+        let mut db = Db::open_in_memory().unwrap();
+        let c = db.upsert(input("Secret plan for Rohit", "Rohit")).unwrap();
+        db.set_done(&c.id, true).unwrap();
+        db.set_done(&c.id, false).unwrap();
+        assert_eq!(db.outbox().unwrap().len(), 1);
+        db.delete(&c.id).unwrap();
+        let out = db.outbox().unwrap();
+        assert_eq!(out.len(), 1);
+        assert!(!out[0].2.contains("Secret plan"), "only the tombstone waits to be sent");
     }
 }

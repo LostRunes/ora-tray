@@ -9,7 +9,7 @@ use crate::keychain;
 use serde_json::{json, Value};
 
 const URL: &str = "https://api.groq.com/openai/v1/chat/completions";
-pub const MODEL: &str = "llama-3.3-70b-versatile";
+pub const MODEL: &str = "openai/gpt-oss-120b";
 
 pub fn available() -> bool {
     matches!(keychain::get_text(&keychain::groq_account()), Ok(Some(k)) if !k.trim().is_empty())

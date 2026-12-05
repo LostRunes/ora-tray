@@ -301,13 +301,21 @@ fn set_autostart(app: AppHandle, on: bool) -> R<()> {
 
 // ---------------------------------------------------------------- commands: sync + pairing
 
+/// One sync round. The database lock is held only to read the outbox and to merge the result,
+/// never during file I/O, so a slow or hung network folder can't freeze the tray, the panel or
+/// a Done click on a notification. `SYNC_RUN` keeps two rounds from overlapping.
+static SYNC_RUN: Mutex<()> = Mutex::new(());
+
 fn do_sync(app: &AppHandle) -> R<sync::SyncReport> {
+    let _one = SYNC_RUN.lock().unwrap_or_else(|p| p.into_inner());
     let state = app.state::<AppState>();
     let key = *state.sync_key.lock().unwrap();
-    let mut db = state.db.lock().unwrap();
-    let relay = relay_dir(&state, &db);
-    let rep = sync::sync(&mut db, &key, &relay)?;
-    drop(db);
+    let (plan, relay) = {
+        let db = state.db.lock().unwrap();
+        (sync::plan(&db)?, relay_dir(&state, &db))
+    };
+    let fetched = sync::transfer(&plan, &key, &relay)?;
+    let rep = sync::apply(&mut state.db.lock().unwrap(), fetched)?;
     if rep.applied > 0 {
         changed(app);
     }
@@ -343,9 +351,19 @@ fn status(state: &str) -> PairStatus {
     PairStatus { state: state.into(), ..Default::default() }
 }
 
-/// A: has a device answered the code yet?
+/// Runs a pairing step on a worker thread: they read and write the relay folder, which may be
+/// a slow network share, and Tauri runs plain commands on the main (UI) thread.
+async fn off_main<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppHandle) -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(move || f(&app)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
-fn pair_check_invite(state: State<AppState>) -> R<PairStatus> {
+async fn pair_check_invite(app: AppHandle) -> R<PairStatus> {
+    off_main(app, |app| check_invite(&app.state::<AppState>())).await
+}
+
+/// A: has a device answered the code yet?
+fn check_invite(state: &AppState) -> R<PairStatus> {
     let relay = {
         let db = state.db.lock().unwrap();
         relay_dir(&state, &db)
@@ -363,9 +381,13 @@ fn pair_check_invite(state: State<AppState>) -> R<PairStatus> {
     }
 }
 
-/// A: the user confirmed the words match. Hand over the sync key.
 #[tauri::command]
-fn pair_accept(app: AppHandle, state: State<AppState>) -> R<String> {
+async fn pair_accept(app: AppHandle) -> R<String> {
+    off_main(app, |app| accept(app, &app.state::<AppState>())).await
+}
+
+/// A: the user confirmed the words match. Hand over the sync key.
+fn accept(app: &AppHandle, state: &AppState) -> R<String> {
     let (relay, key) = {
         let db = state.db.lock().unwrap();
         db.set_setting("sync_enabled", "1")?;
@@ -373,7 +395,7 @@ fn pair_accept(app: AppHandle, state: State<AppState>) -> R<String> {
     };
     let inv = state.invite.lock().unwrap().take().ok_or("No pairing in progress")?;
     let device = inv.accept(&relay, &key)?;
-    wake(&app);
+    wake(app);
     Ok(device)
 }
 
@@ -383,23 +405,31 @@ fn pair_cancel(state: State<AppState>) {
     *state.joining.lock().unwrap() = None;
 }
 
-/// B: the user typed A's code. Returns the safety words to compare.
 #[tauri::command]
-fn pair_join(state: State<AppState>, code: String) -> R<String> {
+async fn pair_join(app: AppHandle, code: String) -> R<String> {
+    off_main(app, move |app| join(&app.state::<AppState>(), &code)).await
+}
+
+/// B: the user typed A's code. Returns the safety words to compare.
+fn join(state: &AppState, code: &str) -> R<String> {
     let (relay, device) = {
         let db = state.db.lock().unwrap();
         (relay_dir(&state, &db), db.device.clone())
     };
-    let j = sync::join(&code, &relay, &device, db::now_ms())?;
+    let j = sync::join(code, &relay, &device, db::now_ms())?;
     let words = j.safety_words.clone();
     *state.joining.lock().unwrap() = Some(j);
     Ok(words)
 }
 
+#[tauri::command]
+async fn pair_check_join(app: AppHandle) -> R<PairStatus> {
+    off_main(app, |app| check_join(app, &app.state::<AppState>())).await
+}
+
 /// B: has A confirmed? On success this device switches to the group's sync key and
 /// re-sends its own data encrypted with it.
-#[tauri::command]
-fn pair_check_join(app: AppHandle, state: State<AppState>) -> R<PairStatus> {
+fn check_join(app: &AppHandle, state: &AppState) -> R<PairStatus> {
     let relay = {
         let db = state.db.lock().unwrap();
         relay_dir(&state, &db)
@@ -413,17 +443,25 @@ fn pair_check_join(app: AppHandle, state: State<AppState>) -> R<PairStatus> {
     let Some(key) = j.poll(&relay)? else { return Ok(status("waiting")) };
     *guard = None;
     drop(guard);
-    keychain::set(&keychain::sync_account(&state.profile), &key)?;
-    *state.sync_key.lock().unwrap() = key;
+    // Database first, keychain second: if the database step fails nothing has changed and the
+    // user can pair again; once the key is stored, the remaining steps can't fail half-way.
+    // (Re-queued rows are only encrypted when they are pushed, with whatever key is current.)
+    // No sync round may push the re-queued rows with the old key in between.
+    let one = SYNC_RUN.lock().unwrap_or_else(|p| p.into_inner());
     {
         let db = state.db.lock().unwrap();
-        sync::clear_own_blobs(&relay, &db.device)?;
         db.reset_cursors()?;
         db.requeue_all()?;
         db.set_setting("sync_enabled", "1")?;
     }
-    let _ = do_sync(&app);
-    wake(&app);
+    keychain::set(&keychain::sync_account(&state.profile), &key)?;
+    *state.sync_key.lock().unwrap() = key;
+    let device = state.db.lock().unwrap().device.clone();
+    // Our old blobs use a key nobody else has. Failing to remove them only wastes relay space.
+    let _ = sync::clear_own_blobs(&relay, &device);
+    drop(one);
+    let _ = do_sync(app);
+    wake(app);
     Ok(status("paired"))
 }
 
@@ -483,7 +521,9 @@ fn show_panel(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
         let (right, bottom) = (left + wa.size.width as i32, top + wa.size.height as i32);
         let gap = (8.0 * scale) as i32;
         let (ax, ay) = anchor.map(|p| (p.x as i32, p.y as i32)).unwrap_or((right, bottom));
-        let x = (ax - pw / 2).clamp(left + gap, right - pw - gap);
+        // max/min, not clamp: clamp panics if the work area is narrower than the panel
+        // (seen as a 0x0 area while monitors or an RDP session change).
+        let x = (ax - pw / 2).min(right - pw - gap).max(left + gap);
         // Taskbar at the bottom (usual on Windows): open upwards; at the top (macOS/GNOME): downwards.
         let y = if ay > (top + bottom) / 2 { bottom - ph - gap } else { top + gap };
         let _ = w.set_position(PhysicalPosition::new(x, y));
@@ -637,7 +677,9 @@ fn spawn_scheduler(app: AppHandle, rx: std::sync::mpsc::Receiver<()>) {
                 last_sync = Some(Instant::now());
             }
 
-            let mut wait = Duration::from_secs(6 * 3600);
+            // At most a minute: the timeout counts awake time only, so after sleep or hibernate
+            // a longer wait would fire reminders late. One wake-up a minute costs nothing measurable.
+            let mut wait = Duration::from_secs(60);
             if let Some(t) = next {
                 wait = wait.min(Duration::from_millis((t - db::now_ms()).max(250) as u64));
             }
