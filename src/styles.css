@@ -195,6 +195,7 @@ mark { background: color-mix(in srgb, var(--accent2) 35%, transparent); color: i
 .conn-facts, .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .conn-setup { display: flex; flex-direction: column; gap: 8px; }
 .row-input { display: flex; gap: 8px; }
+.claim { font-family: ui-monospace, Consolas, monospace; font-size: 15px; letter-spacing: 2px; }
 .row-input input { flex: 1; }
 
 /* ---- Themes (Settings > Appearance). "system" = the default light/dark above. ---- */

@@ -39,6 +39,8 @@ pub struct TelegramStatus {
     connected: bool,
     bot: String,
     owner: String,
+    /// Shown in Connections until someone claims the bot with it.
+    claim: String,
     error: String,
 }
 
@@ -88,6 +90,7 @@ pub fn connections(state: State<AppState>) -> R<Connections> {
             connected: tg_on,
             bot: setting(&db, "telegram_bot"),
             owner: setting(&db, "telegram_owner"),
+            claim: if tg_on && setting(&db, "telegram_owner_id").is_empty() { setting(&db, "telegram_claim") } else { String::new() },
             error: if tg_on { setting(&db, "telegram_error") } else { String::new() },
         },
     })
@@ -99,6 +102,8 @@ pub fn connections(state: State<AppState>) -> R<Connections> {
 fn finish_google(app: &AppHandle, refresh: &str) -> R<String> {
     let mut g = google::Google::new();
     let account = g.profile(refresh)?;
+    // stop any old poller first, so it can't write its state over the reset below
+    GMAIL_GEN.fetch_add(1, Ordering::SeqCst);
     let st = app.state::<AppState>();
     keychain::set_text(&keychain::google_account(&st.profile), refresh)?;
     {
@@ -271,6 +276,8 @@ pub async fn telegram_connect(app: AppHandle, token: String) -> R<String> {
             return Err("That doesn't look like a bot token. It looks like 123456789:AAH... (from @BotFather).".into());
         }
         let bot = telegram::get_me(&token)?;
+        // stop any old poller first, so it can't write its offset or owner over the reset below
+        TG_GEN.fetch_add(1, Ordering::SeqCst);
         let st = app.state::<AppState>();
         keychain::set_text(&keychain::telegram_account(&st.profile), &token)?;
         {
@@ -279,6 +286,8 @@ pub async fn telegram_connect(app: AppHandle, token: String) -> R<String> {
             for k in ["telegram_owner", "telegram_owner_id", "telegram_offset", "telegram_error"] {
                 db.set_setting(k, "")?;
             }
+            // Only someone who can see this code in Ora can claim the bot (see poll_telegram).
+            db.set_setting("telegram_claim", &telegram::new_claim_code())?;
         }
         spawn_telegram(app.clone());
         emit_status(&app);
@@ -293,7 +302,7 @@ pub fn telegram_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
     TG_GEN.fetch_add(1, Ordering::SeqCst);
     keychain::set_text(&keychain::telegram_account(&state.profile), "")?;
     let db = state.db.lock().unwrap();
-    for k in ["telegram_bot", "telegram_owner", "telegram_owner_id", "telegram_offset", "telegram_error"] {
+    for k in ["telegram_bot", "telegram_owner", "telegram_owner_id", "telegram_offset", "telegram_error", "telegram_claim"] {
         db.set_setting(k, "")?;
     }
     db.inbox_clear("telegram")?;
@@ -303,6 +312,7 @@ pub fn telegram_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
     Ok(())
 }
 
+const CLAIM_HINT: &str = "This bot is not linked yet. Open the link shown in Ora (Connections > Telegram), or send the 6-digit code shown there.";
 const WELCOME: &str = "Connected to Ora on your computer.\n\nForward me messages where someone promised something (or where you did), or just type one, like \"Send the deck to Yash by Friday 5pm\". Ora finds the promise and asks you to approve it.\n\nOnly you can use this bot now.";
 
 fn spawn_telegram(app: AppHandle) {
@@ -360,11 +370,19 @@ fn poll_telegram(app: &AppHandle, gen: u64) -> R<()> {
             }
             let owner = setting(&db, "telegram_owner_id");
             if owner.is_empty() {
-                // the first person to write after connecting owns the bot
-                db.set_setting("telegram_owner_id", &u.from_id.to_string())?;
-                db.set_setting("telegram_owner", u.msg.as_ref().map(|m| m.me.as_str()).unwrap_or("you"))?;
-                telegram::send(&token, u.chat_id, WELCOME);
-                emit_status(app);
+                // Unclaimed: only the code shown in Ora's Connections screen claims it (the link there
+                // sends "/start <code>"), so a stranger who finds the bot first can't take it over.
+                let text = u.msg.as_ref().map(|m| m.text.as_str()).unwrap_or_default();
+                if telegram::claims(text, &setting(&db, "telegram_claim")) {
+                    db.set_setting("telegram_owner_id", &u.from_id.to_string())?;
+                    db.set_setting("telegram_owner", u.msg.as_ref().map(|m| m.me.as_str()).unwrap_or("you"))?;
+                    db.set_setting("telegram_claim", "")?;
+                    telegram::send(&token, u.chat_id, WELCOME);
+                    emit_status(app);
+                } else {
+                    telegram::send(&token, u.chat_id, CLAIM_HINT);
+                }
+                continue;
             } else if owner != u.from_id.to_string() {
                 telegram::send(&token, u.chat_id, "This is someone's private Ora bot.");
                 continue;

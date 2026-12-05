@@ -53,7 +53,7 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
     try {
       const bot = await api.telegramConnect(token);
       setToken("");
-      notify(`Connected to @${bot}. Open it in Telegram and press Start.`);
+      notify(`Connected to @${bot}. One last step: link it with the code below.`);
     } catch (e) {
       notify(String(e));
     } finally {
@@ -166,10 +166,11 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
 
         {t.connected ? (
           <ul className="conn-facts">
-            {!t.owner && (
+            {!t.owner && t.claim && (
               <li>
-                <b>Last step:</b> open <code>t.me/{t.bot}</code> in Telegram and press <b>Start</b>. The first person to do that becomes
-                the bot's only user.
+                <b>Last step:</b> open <code>t.me/{t.bot}?start={t.claim}</code> and press <b>Start</b>, or send the bot this code:{" "}
+                <b className="claim">{t.claim}</b>. Only the person who sends this code can use the bot, so a stranger who finds it can't
+                take it over.
               </li>
             )}
             <li>
@@ -191,7 +192,7 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
                 Copy the token it gives you (it looks like <code>123456789:AAH…</code>) and paste it here.
               </li>
               <li>
-                Open your new bot and press <b>Start</b>. Only you can use it after that.
+                Ora then shows a 6-digit code. Send it to your bot to link it; only you can use it after that.
               </li>
             </ol>
             <div className="row-input">

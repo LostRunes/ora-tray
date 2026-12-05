@@ -178,8 +178,10 @@ Telegram bot ───────┘   one row per new message          └─ 
   quoted replies, and queues each message once. **Add to Google Calendar** (in a promise's ⋯ menu) creates a
   30-minute event at the due time with a popup 30 minutes before.
 - **Telegram: your own bot.** Each user makes a bot with @BotFather (2 minutes; the steps are in the app) and pastes
-  its token. Ora long-polls the Bot API from this device. The first person to press Start becomes the bot's only
-  user, and anyone else gets "This is someone's private Ora bot." Forward a message to the bot (the original
+  its token. Ora long-polls the Bot API from this device, then shows a 6-digit code (and a `t.me/<bot>?start=<code>`
+  link); only whoever sends that code becomes the bot's user, so a stranger who finds the bot first can't take it
+  over. Anyone else gets "This is someone's private Ora bot." Network errors never include the token (it is in
+  the Bot API URL, so errors are rebuilt without it; tested). Forward a message to the bot (the original
   author is kept, so "Yash: kal tak bhej dunga" becomes *Yash owes you*), or type one yourself. A bot only sees
   what you send it.
 - **Telegram export.** Import → *Telegram export (result.json)*: Telegram Desktop → Export chat history →

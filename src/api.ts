@@ -151,7 +151,7 @@ function mock(cmd: string, a: Record<string, any>): unknown {
     case "connections":
       return {
         google: { configured: false, builtIn: false, connected: false, account: "", since: null, lastCheck: null, error: "" },
-        telegram: { connected: false, bot: "", owner: "", error: "" },
+        telegram: { connected: false, bot: "", owner: "", claim: "", error: "" },
       } satisfies Connections;
     case "inbox_list":
       return mockInbox;

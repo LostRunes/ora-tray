@@ -76,7 +76,7 @@ export interface Connections {
     lastCheck: number | null;
     error: string;
   };
-  telegram: { connected: boolean; bot: string; owner: string; error: string };
+  telegram: { connected: boolean; bot: string; owner: string; claim: string; error: string };
 }
 
 /** A Gmail message or a message sent to the Telegram bot, waiting to be checked for promises. */

@@ -33,6 +33,15 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Set by "Cancel" while the browser sign-in is waiting.
 pub static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Only one browser sign-in at a time.
+static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct Busy;
+impl Drop for Busy {
+    fn drop(&mut self) {
+        IN_PROGRESS.store(false, Ordering::SeqCst);
+    }
+}
 
 pub struct ClientId {
     pub id: String,
@@ -59,15 +68,21 @@ pub fn client_built_in() -> bool {
 /// or an "authorized user" token file (`client_id`, `client_secret`, `refresh_token`). Saves the
 /// client in the keychain and returns the refresh token if the file had one.
 pub fn import_client_json(text: &str) -> R<Option<String>> {
+    let (id, secret, refresh) = parse_client_json(text)?;
+    keychain::set_text(&keychain::google_client_account(), &json!({ "client_id": id, "client_secret": secret }).to_string())?;
+    Ok(refresh)
+}
+
+/// (client_id, client_secret, refresh_token if any)
+fn parse_client_json(text: &str) -> R<(String, String, Option<String>)> {
     let v: Value = serde_json::from_str(text).map_err(|_| "That file is not JSON".to_string())?;
     let c = if v["installed"].is_object() { &v["installed"] } else if v["web"].is_object() { &v["web"] } else { &v };
     let id = c["client_id"].as_str().filter(|s| s.ends_with(".apps.googleusercontent.com"));
     let Some(id) = id else {
         return Err("No Google OAuth client_id in that file. Download it from Google Cloud > APIs & Services > Credentials.".into());
     };
-    let secret = c["client_secret"].as_str().unwrap_or_default();
-    keychain::set_text(&keychain::google_client_account(), &json!({ "client_id": id, "client_secret": secret }).to_string())?;
-    Ok(v["refresh_token"].as_str().map(str::to_string))
+    let secret = c["client_secret"].as_str().unwrap_or_default().to_string();
+    Ok((id.to_string(), secret, v["refresh_token"].as_str().map(str::to_string)))
 }
 
 fn b64url(bytes: &[u8]) -> String {
@@ -96,7 +111,7 @@ fn urldecode(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => {
+            b'%' if i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() => {
                 match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
                     Ok(x) => {
                         out.push(x);
@@ -141,6 +156,10 @@ const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Ora</title>\
 /// Browser sign-in. Blocks until Google redirects back (or 5 minutes / Cancel).
 /// Returns the refresh token.
 pub fn sign_in(client: &ClientId) -> R<String> {
+    if IN_PROGRESS.swap(true, Ordering::SeqCst) {
+        return Err("A Google sign-in is already waiting in your browser. Finish it or press Cancel.".into());
+    }
+    let _busy = Busy;
     CANCEL.store(false, Ordering::SeqCst);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -459,14 +478,23 @@ mod tests {
         assert_eq!(rfc3339_utc(1_796_304_600_000), "2026-12-03T13:30:00Z");
         assert_eq!(urldecode("4%2F0Ab_c+d"), "4/0Ab_c d");
         assert_eq!(urldecode("100%"), "100%");
+        assert_eq!(urldecode("%+1x"), "% 1x", "a sign is not a hex digit, so the % stays literal");
         assert_eq!(query_param("state=abc&code=4%2Fx", "code").as_deref(), Some("4/x"));
-        let v = import_client_json_parse(r#"{"installed":{"client_id":"1-a.apps.googleusercontent.com","client_secret":"s"}}"#);
-        assert_eq!(v, Some(("1-a.apps.googleusercontent.com".into(), "s".into())));
     }
 
-    fn import_client_json_parse(text: &str) -> Option<(String, String)> {
-        let v: Value = serde_json::from_str(text).ok()?;
-        let c = if v["installed"].is_object() { &v["installed"] } else { &v };
-        Some((c["client_id"].as_str()?.into(), c["client_secret"].as_str()?.into()))
+    #[test]
+    fn client_files() {
+        let id = "1-a.apps.googleusercontent.com";
+        // Google Cloud's "Download JSON" for a Desktop client
+        let desktop = serde_json::json!({ "installed": { "client_id": id, "client_secret": "s" } }).to_string();
+        assert_eq!(parse_client_json(&desktop).unwrap(), (id.into(), "s".into(), None));
+        // a Web client
+        let web = serde_json::json!({ "web": { "client_id": id } }).to_string();
+        assert_eq!(parse_client_json(&web).unwrap().0, id);
+        // an authorized-user token file also carries the sign-in
+        let token = serde_json::json!({ "client_id": id, "client_secret": "s", "refresh_token": "1//r" }).to_string();
+        assert_eq!(parse_client_json(&token).unwrap().2.as_deref(), Some("1//r"));
+        assert!(parse_client_json(&serde_json::json!({ "client_id": "not-google" }).to_string()).is_err());
+        assert!(parse_client_json("nope").is_err());
     }
 }

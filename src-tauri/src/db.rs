@@ -1034,4 +1034,22 @@ pub mod tests {
         db.inbox_clear("telegram").unwrap();
         assert!(db.inbox().unwrap().is_empty());
     }
+
+    #[test]
+    fn v1_database_migrates_to_v2_and_keeps_its_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO commitments (id, title, created_at, updated_at, hlc, hlc_content, hlc_status, hlc_remind)
+             VALUES ('old1', 'Send the deck', 1, 1, 'h', 'h', 'h', 'h')",
+            [],
+        )
+        .unwrap();
+        let db = Db::init(conn).unwrap();
+        let v: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v as usize, MIGRATIONS.len());
+        assert_eq!(db.get("old1").unwrap().unwrap().title, "Send the deck");
+        assert!(db.inbox_add("gmail:1", "gmail", "{}").unwrap());
+    }
 }

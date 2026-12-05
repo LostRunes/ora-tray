@@ -54,12 +54,32 @@ fn call(token: &str, method: &str, body: Value) -> R<Value> {
             return Err("Another program is reading this bot's messages (webhook or a second copy of Ora).".into())
         }
         Err(ureq::Error::Status(code, _)) => return Err(format!("Telegram HTTP {code}")),
-        Err(other) => return Err(format!("network: {other}")),
+        // Never format the whole error: ureq puts the URL in it, and the URL holds the token.
+        Err(ureq::Error::Transport(t)) => return Err(transport_error(&t, token)),
     };
     if v["ok"].as_bool() != Some(true) {
         return Err(format!("Telegram: {}", v["description"].as_str().unwrap_or("error")));
     }
     Ok(v["result"].clone())
+}
+
+/// "network: Dns Failed: ..." without the request URL (which contains the bot token).
+fn transport_error(t: &ureq::Transport, token: &str) -> String {
+    let detail = t.message().map(|m| format!(": {m}")).unwrap_or_default();
+    let s = format!("network: {}{detail}", t.kind());
+    if token.is_empty() { s } else { s.replace(token, "<token>") }
+}
+
+/// Six random digits the user sends to the bot to claim it.
+pub fn new_claim_code() -> String {
+    use rand::Rng;
+    format!("{:06}", rand::thread_rng().gen_range(0..1_000_000))
+}
+
+/// "/start 123456" (from the t.me link) or just "123456".
+pub fn claims(text: &str, code: &str) -> bool {
+    let t = text.trim();
+    code.len() == 6 && (t == code || t.strip_prefix("/start").map(str::trim) == Some(code))
 }
 
 pub fn valid_token(token: &str) -> bool {
@@ -170,6 +190,30 @@ mod tests {
 
         let sticker = json!({"update_id": 9, "message": {"message_id": 5, "date": 5, "from": {"id": 11}, "chat": {"id": 11, "type": "private"}}});
         assert!(parse_update(&sticker).msg.is_none());
+    }
+
+    #[test]
+    fn network_errors_never_contain_the_token() {
+        let token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0";
+        // an unroutable port on localhost fails fast with a transport error
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(2)).build();
+        let err = agent.get(&format!("http://127.0.0.1:9/bot{token}/getMe")).call().unwrap_err();
+        assert!(err.to_string().contains(token), "ureq's own message includes the URL");
+        let ureq::Error::Transport(t) = err else { panic!("expected a transport error") };
+        let msg = transport_error(&t, token);
+        assert!(msg.starts_with("network: "));
+        assert!(!msg.contains(token) && !msg.contains("AAHdq"), "{msg}");
+    }
+
+    #[test]
+    fn only_the_code_claims_the_bot() {
+        assert!(claims("/start 042917", "042917"));
+        assert!(claims(" 042917 ", "042917"));
+        assert!(!claims("/start", "042917"));
+        assert!(!claims("hi", "042917"));
+        assert!(!claims("/start 042918", "042917"));
+        assert!(!claims("", ""), "no code set means nobody can claim");
+        assert_eq!(new_claim_code().len(), 6);
     }
 
     #[test]
