@@ -5,7 +5,7 @@
 Each size is the grid scaled up with nearest-neighbour (no smoothing), centred on a
 transparent canvas when the size is not a multiple of the grid. Writes:
   src-tauri/icons/*.png, icon.ico, icon.icns   app / installer / taskbar icons (dark tile)
-  src-tauri/icons/tray.png                     tray icon (ring only, no tile)
+(The tray keeps the original smooth logo, src-tauri/icons/tray.png; this script doesn't touch it.)
 """
 from pathlib import Path
 from PIL import Image
@@ -65,7 +65,7 @@ def sized(src: Image.Image, size: int) -> Image.Image:
 
 
 def main() -> None:
-    app, tray = grid(tile=True), grid(tile=False)
+    app = grid(tile=True)
     pngs = {
         "32x32.png": 32, "64x64.png": 64, "128x128.png": 128, "128x128@2x.png": 256, "icon.png": 512,
         "Square30x30Logo.png": 30, "Square44x44Logo.png": 44, "Square71x71Logo.png": 71,
@@ -75,12 +75,11 @@ def main() -> None:
     }
     for name, size in pngs.items():
         sized(app, size).save(OUT / name)
-    sized(tray, 32).save(OUT / "tray.png")
     ico_sizes = [16, 24, 32, 48, 64, 128, 256]
     sized(app, 256).save(OUT / "icon.ico", sizes=[(s, s) for s in ico_sizes],
                          append_images=[sized(app, s) for s in ico_sizes])
     sized(app, 1024).save(OUT / "icon.icns")
-    print(f"wrote {len(pngs) + 3} files to {OUT}")
+    print(f"wrote {len(pngs) + 2} files to {OUT}")
 
 
 if __name__ == "__main__":

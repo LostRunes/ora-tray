@@ -39,6 +39,7 @@ struct AppState {
     joining: Mutex<Option<sync::Joining>>,
     /// When the panel last hid itself because it lost focus (see tray click handling).
     panel_hidden_at: Mutex<Option<Instant>>,
+    panel_shown_at: Mutex<Option<Instant>>,
 }
 
 type R<T> = Result<T, String>;
@@ -534,6 +535,7 @@ fn show_panel(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
         let y = if ay > (top + bottom) / 2 { bottom - ph - gap } else { top + gap };
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
+    *app.state::<AppState>().panel_shown_at.lock().unwrap() = Some(Instant::now());
     let _ = w.show();
     let _ = w.set_focus();
     let _ = app.emit_to("panel", "panel-open", ());
@@ -573,7 +575,7 @@ fn show_main(app: &AppHandle, view: Option<&str>) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
-        let _ = w.set_focus();
+        to_front(&w);
         if let Some(v) = view {
             let _ = app.emit_to("main", "main-view", v);
         }
@@ -582,13 +584,25 @@ fn show_main(app: &AppHandle, view: Option<&str>) {
     let profile = app.state::<AppState>().profile.clone();
     let title = if profile == "default" { "Ora".to_string() } else { format!("Ora · {profile}") };
     let url = format!("index.html#{}", view.unwrap_or("list"));
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
         .additional_browser_args(WEBVIEW_ARGS)
         .title(title)
         .inner_size(1000.0, 700.0)
         .min_inner_size(760.0, 520.0)
         .center()
         .build();
+    if let Ok(w) = built {
+        to_front(&w);
+    }
+}
+
+/// Bring a window in front of the app the user is in. Windows refuses plain focus requests from
+/// a background process (the window would only flash in the taskbar), but a window that is
+/// briefly always-on-top is raised; it is a normal window again right after.
+fn to_front(w: &tauri::WebviewWindow) {
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    let _ = w.set_always_on_top(false);
 }
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -636,8 +650,7 @@ fn build_tray(app: &AppHandle, profile: &str) -> tauri::Result<()> {
                 toggle_panel(tray.app_handle(), position);
             }
         });
-    // Pixel-art ring without the dark tile (icons/tray.png, made by scripts/make-icons.py);
-    // the app icon is the fallback.
+    // The original smooth Ora logo (icons/tray.png); the app icon is the fallback.
     match tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")) {
         Ok(icon) => b = b.icon(icon),
         Err(_) => {
@@ -757,7 +770,10 @@ pub fn run() {
 
     let mut builder = tauri::Builder::default();
     if profile == "default" {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_panel(app, None)));
+        // Opening Ora again (Start menu, desktop icon) while it runs in the tray opens the main
+        // window. Not the panel: Windows won't give focus to an app in the background, and the
+        // panel hides as soon as it doesn't have focus, so it would flash and vanish.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app, None)));
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -821,6 +837,7 @@ pub fn run() {
                 invite: Mutex::new(None),
                 joining: Mutex::new(None),
                 panel_hidden_at: Mutex::new(None),
+                panel_shown_at: Mutex::new(None),
             });
 
             build_tray(app.handle(), &profile)?;
@@ -831,6 +848,11 @@ pub fn run() {
                 }
             }
             spawn_scheduler(app.handle().clone(), rx);
+            // Started at login (autostart passes --hidden): tray only, no window, as the brief asks.
+            // Started by the user (Start menu, desktop icon): show the main window, so it visibly opens.
+            if !std::env::args().any(|a| a == "--hidden") && seed.is_none() && remind_in.is_none() {
+                show_main(app.handle(), None);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -838,6 +860,12 @@ pub fn run() {
             match event {
                 // The panel and the capture box behave like popups: they go away when you click elsewhere.
                 WindowEvent::Focused(false) if label == "panel" || label == "capture" => {
+                    // Ignore a focus loss in the first moments after opening: on Windows the
+                    // tray click or the Start menu can take focus back right after we show it.
+                    let shown = window.app_handle().try_state::<AppState>().and_then(|st| *st.panel_shown_at.lock().unwrap());
+                    if label == "panel" && shown.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+                        return;
+                    }
                     let _ = window.hide();
                     if label == "panel" {
                         if let Some(st) = window.app_handle().try_state::<AppState>() {

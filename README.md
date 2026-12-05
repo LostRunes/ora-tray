@@ -22,7 +22,7 @@ SQLCipher for storage, the OS keychain for keys.
 
 | Brief | Where |
 |---|---|
-| Tray app, no window by default; click the icon for a small panel of open promises sorted by due date | Left-click the tray icon. The panel opens next to the icon, hides when it loses focus. Right-click for the menu |
+| Tray app, no window by default; click the icon for a small panel of open promises sorted by due date | Started at login (autostart, `--hidden`): tray only, no window. Left-click the tray icon: the panel opens next to it and hides when it loses focus. Right-click for the menu. Opening Ora from the Start menu or desktop shows the main window instead, so a manual launch visibly opens |
 | Global hotkey opens a one-line capture box | **Ctrl+Shift+Space** anywhere. Live preview of person and due date; Enter saves, Esc closes |
 | "Send the deck to Yash by Friday 5pm" → person Yash, due this Friday 17:00 | `src/parse.ts`, test `the brief's example` in `src/parse.test.ts`. What it gets wrong: [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md) |
 | Import a WhatsApp `.txt` or a folder of `.eml` files, rule-based, behind an interface an AI model can replace | Tray menu → *Import chat or emails…*. Review every candidate before saving. `src/extract/` |

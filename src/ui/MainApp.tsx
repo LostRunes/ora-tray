@@ -8,7 +8,6 @@ import ImportView from "./ImportView";
 import { Editor, Row, type RowActions } from "./Row";
 import SettingsView from "./SettingsView";
 import { PixelIcon } from "./PixelIcon";
-import ringIcon from "../../src-tauri/icons/tray.png";
 
 export type View = "list" | "people" | "import" | "settings";
 const VIEWS: [View, string][] = [
@@ -78,7 +77,7 @@ export default function MainApp({ initial }: { initial: View }) {
     <div className="app">
       <aside className="side">
         <div className="brand">
-          <img className="ring-px" src={ringIcon} alt="" />
+          <span className="ring" />
           <b>ora</b>
           <small>tray</small>
         </div>

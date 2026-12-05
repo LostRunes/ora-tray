@@ -7,7 +7,6 @@ import type { Commitment } from "../types";
 import { group } from "./format";
 import { Row, type RowActions } from "./Row";
 import { PixelIcon } from "./PixelIcon";
-import ringIcon from "../../src-tauri/icons/tray.png";
 
 export default function Panel() {
   const [items, setItems] = useState<Commitment[] | null>(null);
@@ -56,7 +55,7 @@ export default function Panel() {
   return (
     <div className="panel">
       <header className="panel-head" data-tauri-drag-region>
-        <img className="ring-px" src={ringIcon} alt="" />
+        <span className="ring" />
         <b>Ora</b>
         <span className="muted">{items === null ? "" : total ? `${total} open` : "all clear"}</span>
         <span className="grow" />
