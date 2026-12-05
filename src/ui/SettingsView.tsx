@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Info, PairStatus } from "../types";
 import { THEMES, applyTheme, currentTheme } from "../theme";
+import { hasSampleData, loadSampleData, removeSampleData } from "../sample";
 
 export default function SettingsView({ notify }: { notify: (t: string) => void }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -155,6 +156,8 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
           <small>{info.nextReminderAt ? new Date(info.nextReminderAt).toLocaleString() : "None scheduled"}</small>
         </div>
       </div>
+
+      <SampleData />
 
       <h3>Privacy</h3>
       <div className="setting">
@@ -367,5 +370,39 @@ function ThemePicker() {
         </button>
       ))}
     </div>
+  );
+}
+
+function SampleData() {
+  const [has, setHas] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const check = useCallback(() => {
+    hasSampleData().then(setHas, () => setHas(false));
+  }, []);
+  useEffect(check, [check]);
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+    } finally {
+      setBusy(false);
+      check();
+    }
+  };
+  return (
+    <>
+      <h3>Sample data</h3>
+      <div className="setting">
+        <div>
+          <b>Example commitments</b>
+          <small>Adds about 17 made-up promises (overdue, today, this week, owed to you, WhatsApp, email, Hinglish) so you can see every part of the app. Remove them in one click.</small>
+        </div>
+        {has ? (
+          <button className="ghost" disabled={busy} onClick={() => run(removeSampleData)}>Remove</button>
+        ) : (
+          <button disabled={busy || has === null} onClick={() => run(loadSampleData)}>Load</button>
+        )}
+      </div>
+    </>
   );
 }

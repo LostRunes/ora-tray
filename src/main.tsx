@@ -8,6 +8,10 @@ import "./theme"; // applies the saved colour theme before the first paint
 import Capture from "./ui/Capture";
 import MainApp, { type View } from "./ui/MainApp";
 import Panel from "./ui/Panel";
+import { loadSampleData } from "./sample";
+
+// Browser preview only (npm run dev): ?sample loads the example commitments into the mock.
+if (import.meta.env.DEV && new URLSearchParams(location.search).has("sample")) void loadSampleData();
 
 /** A crash in one screen shows a message with a reload button instead of a blank window. */
 class Boundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
@@ -30,7 +34,7 @@ const route = window.location.hash.replace("#", "");
 document.documentElement.dataset.window = route === "panel" || route === "capture" ? route : "main";
 
 const root =
-  route === "panel" ? <Panel /> : route === "capture" ? <Capture /> : <MainApp initial={(["people", "import", "settings"].includes(route) ? route : "list") as View} />;
+  route === "panel" ? <Panel /> : route === "capture" ? <Capture /> : <MainApp initial={(["all", "people", "ask", "import", "settings"].includes(route) ? route : "today") as View} />;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>
     <Boundary>{root}</Boundary>
