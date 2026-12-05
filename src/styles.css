@@ -1,6 +1,7 @@
 :root {
   --bg: #f6f5fb; --panel: #ffffff; --side: #17151f; --side-fg: #cfcde0; --fg: #1d1b26; --muted: #767490;
   --line: #e7e5f0; --accent: #6d4dff; --accent2: #ff8a65; --late: #d93b40; --soon: #b45f06; --ok: #16a34a;
+  --on-accent: #fff; --side-bg: var(--side); --brand-fg: #fff; --nav-hover: #ffffff10; --nav-on: #ffffff1a; --nav-on-fg: #fff;
   --radius: 12px; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Ubuntu", sans-serif;
   color: var(--fg); background: var(--bg); font-size: 14px;
 }
@@ -9,7 +10,7 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
-button { font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; background: var(--accent); color: #fff; cursor: pointer; }
+button { font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
 button:hover { filter: brightness(1.08); }
 button:disabled { opacity: .45; cursor: default; }
 button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
@@ -78,15 +79,15 @@ h3.late { color: var(--late); } h3.soon { color: var(--soon); }
 
 /* ---------- main window ---------- */
 .app { display: grid; grid-template-columns: 200px 1fr; height: 100vh; }
-.side { background: var(--side); color: var(--side-fg); display: flex; flex-direction: column; padding: 18px 12px; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 22px; color: #fff; font-size: 21px; }
+.side { background: var(--side-bg); color: var(--side-fg); display: flex; flex-direction: column; padding: 18px 12px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 22px; color: var(--brand-fg); font-size: 21px; }
 .brand .ring { background: linear-gradient(var(--side), var(--side)) padding-box, linear-gradient(135deg, var(--accent2), var(--accent)) border-box; }
 .brand small { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin-top: 6px; }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav button { background: transparent; color: var(--side-fg); text-align: left; display: flex; justify-content: space-between; }
-nav button:hover { background: #ffffff10; }
-nav button.on { background: #ffffff1a; color: #fff; }
-.count { background: var(--accent); color: #fff; border-radius: 10px; padding: 0 7px; font-size: 11.5px; line-height: 19px; }
+nav button:hover { background: var(--nav-hover); }
+nav button.on { background: var(--nav-on); color: var(--nav-on-fg); }
+.count { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 7px; font-size: 11.5px; line-height: 19px; }
 .side-foot { margin-top: auto; font-size: 12px; display: flex; flex-direction: column; gap: 4px; padding: 0 10px; }
 main { overflow-y: auto; padding: 8px 32px 48px; }
 .top { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; padding: 12px 0; background: var(--bg); }
@@ -133,3 +134,54 @@ main { overflow-y: auto; padding: 8px 32px 48px; }
 .chip, .ok, .with-icon, .acts .ghost { display: inline-flex; align-items: center; gap: 6px; }
 .check { display: inline-grid; place-items: center; }
 button { white-space: nowrap; }
+
+/* ---- Themes (Settings > Appearance). "system" = the default light/dark above. ---- */
+/* Glow: Ice Blue, Dreamy Lilac, Cotton Candy, Peach Glow, Moonlight */
+:root[data-theme="glow"] {
+  --bg: #F6F2E8; --panel: #fffdf8; --fg: #2d2838; --muted: #857c95; --line: #e9e1d3;
+  --side: #CBB7E6; --side-bg: linear-gradient(180deg, #B8D8E6 0%, #CBB7E6 38%, #F4A7C4 72%, #FCD7A1 100%);
+  --side-fg: #3a3050; --brand-fg: #2d2838; --nav-hover: #ffffff40; --nav-on: #ffffff70; --nav-on-fg: #2d2838;
+  --accent: #9c82cc; --accent2: #F4A7C4; --on-accent: #fff;
+}
+:root[data-theme="glow"] .brand small { color: #5d5470; }
+/* Starlight: Violet Galaxie, Rose Etoile, Bleu Nuit, Blanc Perle, Argent Brillant */
+:root[data-theme="starlight"] {
+  --bg: #171B4A; --panel: #1f2358; --fg: #F7F4FF; --muted: #b1adc9; --line: #2f3473;
+  --side: #0f1238; --side-bg: radial-gradient(circle at 30% 10%, #6C4AB655, transparent 60%), #0f1238;
+  --side-fg: #C9C6D9; --accent: #8a66dc; --accent2: #E98BCB; --on-accent: #fff;
+}
+:root[data-theme="starlight"] .stat, :root[data-theme="starlight"] .list { box-shadow: 0 0 0 1px #6C4AB630, 0 8px 30px #0006; }
+/* Celestial Night: Deep Space, Midnight Blue, Constellation Blue, Moonlight Blue, Starlight Gold, Soft Gold, Ivory */
+:root[data-theme="celestial"] {
+  --bg: #0A1026; --panel: #142B52; --fg: #F8F6EE; --muted: #a9b8d0; --line: #254A7A;
+  --side: #070c1e; --side-bg: linear-gradient(180deg, #0A1026, #142B52);
+  --side-fg: #C7D2E0; --accent: #D4B06A; --accent2: #F0D79A; --on-accent: #0A1026; --nav-on-fg: #F0D79A;
+}
+:root[data-theme="celestial"] main { background: linear-gradient(180deg, #0A1026 0%, #0f1d3d 60%, #142B52 100%); }
+:root[data-theme="celestial"] .top { background: #0A1026; }
+:root[data-theme="celestial"] h1, :root[data-theme="celestial"] .brand { font-family: "Cinzel", "Playfair Display", Georgia, serif; letter-spacing: .04em; }
+/* Lotus Pond: Dark green, Moss green, Beige, Rosy brown, Midnight green */
+:root[data-theme="lotus"] {
+  --bg: #F7F4D5; --panel: #fffdf0; --fg: #12261d; --muted: #66785a; --line: #e2ddb6;
+  --side: #0A3323; --side-bg: linear-gradient(180deg, #0A3323, #105666);
+  --side-fg: #dfe6cc; --accent: #105666; --accent2: #D3968C; --on-accent: #F7F4D5; --nav-on-fg: #F7F4D5;
+}
+:root[data-theme="lotus"] .count { background: #839958; color: #0A3323; }
+
+.themes { display: flex; gap: 10px; flex-wrap: wrap; }
+.theme-opt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; background: transparent; color: var(--fg); border: 2px solid var(--line); border-radius: 12px; width: 104px; }
+.theme-opt.on { border-color: var(--accent); }
+.theme-opt .sw { display: flex; width: 100%; height: 26px; border-radius: 7px; overflow: hidden; }
+.theme-opt .sw i { flex: 1; }
+.theme-opt span { font-size: 12px; }
+/* Reverse Lotus: Lotus Pond with the dark green and the cream swapped (dark main area, cream sidebar) */
+:root[data-theme="lotus-reverse"] {
+  --bg: #0A3323; --panel: #0f3f2c; --fg: #F7F4D5; --muted: #a9b894; --line: #1d5240;
+  --late: #ff8a80; --soon: #e8b15c; --ok: #a6c46e;
+  --side: #F7F4D5; --side-bg: linear-gradient(180deg, #F7F4D5, #ece6bd);
+  --side-fg: #12261d; --brand-fg: #0A3323; --nav-hover: #0A332312; --nav-on: #0A33231f; --nav-on-fg: #0A3323;
+  --accent: #839958; --accent2: #D3968C; --on-accent: #0A3323;
+}
+:root[data-theme="lotus-reverse"] .brand small { color: #66785a; }
+:root[data-theme="lotus-reverse"] .side-foot .muted { color: #66785a; }
+:root[data-theme="lotus-reverse"] .count { background: #105666; color: #F7F4D5; }

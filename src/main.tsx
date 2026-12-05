@@ -4,6 +4,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
+import "./theme"; // applies the saved colour theme before the first paint
 import Capture from "./ui/Capture";
 import MainApp, { type View } from "./ui/MainApp";
 import Panel from "./ui/Panel";

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Info, PairStatus } from "../types";
+import { THEMES, applyTheme, currentTheme } from "../theme";
 
 export default function SettingsView({ notify }: { notify: (t: string) => void }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -45,6 +46,9 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
   return (
     <section className="settings">
       <h1>Settings</h1>
+
+      <h3>Appearance</h3>
+      <ThemePicker />
 
       <h3>Your devices</h3>
       <p className="muted small">
@@ -226,7 +230,7 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
       <div className="setting">
         <div>
           <b>Pair another device</b>
-          <small>One device shows a code, the other types it, both check four words, done. The code works once, for 10 minutes.</small>
+          <small>One device shows a code, the other types it, both check six words, done. The code works once, for 10 minutes.</small>
         </div>
         <div className="row-btns">
           <button
@@ -337,6 +341,31 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function ThemePicker() {
+  const [cur, setCur] = useState(currentTheme);
+  return (
+    <div className="themes">
+      {THEMES.map((t) => (
+        <button
+          key={t.id}
+          className={"theme-opt" + (cur === t.id ? " on" : "")}
+          onClick={() => {
+            applyTheme(t.id);
+            setCur(t.id);
+          }}
+        >
+          <div className="sw">
+            {t.colors.map((c) => (
+              <i key={c} style={{ background: c }} />
+            ))}
+          </div>
+          <span>{t.name}</span>
+        </button>
+      ))}
     </div>
   );
 }
