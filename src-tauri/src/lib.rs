@@ -750,6 +750,10 @@ pub fn run() {
     let profile = std::env::var("ORA_PROFILE").unwrap_or_else(|_| "default".into());
     let seed: Option<usize> =
         std::env::args().find_map(|a| a.strip_prefix("--seed-demo=").and_then(|n| n.parse().ok()));
+    // `--remind-in=S`: add one promise whose reminder fires S seconds after start (to test or
+    // demo the notification buttons without waiting).
+    let remind_in: Option<i64> =
+        std::env::args().find_map(|a| a.strip_prefix("--remind-in=").and_then(|n| n.parse().ok()));
 
     let mut builder = tauri::Builder::default();
     if profile == "default" {
@@ -792,6 +796,20 @@ pub fn run() {
                 if db.count_open()? == 0 {
                     seed_demo(&mut db, n)?;
                 }
+            }
+            if let Some(secs) = remind_in {
+                let at = db::now_ms() + secs.max(1) * 1000;
+                db.upsert(CommitmentInput {
+                    id: None,
+                    title: "Send the deck to Yash".into(),
+                    notes: "Added by --remind-in to try the notification buttons".into(),
+                    person: "Yash".into(),
+                    source: "manual".into(),
+                    direction: "i_owe".into(),
+                    due_at: Some(at),
+                    remind_at: Some(at),
+                    source_ref: String::new(),
+                })?;
             }
             let (tx, rx) = channel();
             app.manage(AppState {

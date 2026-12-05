@@ -71,6 +71,7 @@ $env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
 4. Edits now appear on the other device within 30 seconds (or press *Sync now* in the tray menu).
 
 `--seed-demo=100` fills an empty profile with 100 sample promises (used for the measurements).
+`--remind-in=20` adds one promise whose reminder fires 20 seconds after start, to try the notification buttons.
 
 ### Installers
 
@@ -156,7 +157,32 @@ Adding a local model (Ollama, say) is one more object implementing `Extractor`.
 
 ## Memory and CPU, measured
 
-MEASUREMENTS_GO_HERE
+Measured on the installed release build (NSIS), Windows 11, AMD Ryzen 7 8840HS, 32 GB RAM, WebView2 158.
+`scripts/measure.ps1` samples every 5 s for 2 minutes and sums `ora-tray.exe` **and every WebView2 process it
+owns** (browser, renderer, utility, crashpad). Numbers are medians.
+
+| State | Private memory | Working set | CPU (whole machine) | Processes |
+|---|---|---|---|---|
+| Idle, panel closed, empty | **110 MB** | 345 MB | **0.0 %** | 7 |
+| Idle, panel closed, 100 promises (`--seed-demo=100`) | **129 MB** | 375 MB | **0.0 %** | 7 |
+| Same build before the WebView2 flags below | 187 MB | 442 MB | 0.0 % | 8 |
+
+- **Private memory** is what only this app uses; it is the number to compare with the 200 MB budget.
+  **Working set** also counts pages shared with every other WebView2/Edge process on the machine, so it
+  over-states the cost (it is shown for honesty, not hidden).
+- **Why it is low:** no window is open by default; the full window is created on demand and destroyed on close
+  (its renderer exits); the panel and capture box share one renderer (`--renderer-process-limit=1`) and draw
+  without the GPU (`--disable-gpu`, which removed a ~70 MB GPU process; these are small static pages);
+  React does nothing while hidden; the Rust side is one thread asleep on a channel.
+- **CPU** is 0.0 % at every sample: the scheduler thread wakes at most once a minute (to stay on time after
+  sleep), and with sync on, once every 30 s for a folder scan.
+- **Not measured:** sync switched on (a 30 s relay scan), and the panel held open for the whole 2 minutes
+  (opening it needs a real click that keeps focus). The panel's list is rendered even while hidden, so the
+  100-promise row includes the cost of drawing it.
+- Linux/macOS use the system WebKit instead of WebView2; their numbers will differ and were not measured.
+
+Reproduce: start Ora, then `powershell -ExecutionPolicy Bypass -File scripts\measure.ps1 -Label idle`
+(or `scripts/measure.sh` on Linux/macOS).
 
 ## Test data and results
 
