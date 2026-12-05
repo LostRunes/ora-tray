@@ -636,8 +636,15 @@ fn build_tray(app: &AppHandle, profile: &str) -> tauri::Result<()> {
                 toggle_panel(tray.app_handle(), position);
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        b = b.icon(icon.clone());
+    // Pixel-art ring without the dark tile (icons/tray.png, made by scripts/make-icons.py);
+    // the app icon is the fallback.
+    match tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")) {
+        Ok(icon) => b = b.icon(icon),
+        Err(_) => {
+            if let Some(icon) = app.default_window_icon() {
+                b = b.icon(icon.clone());
+            }
+        }
     }
     b.build(app)?;
     Ok(())

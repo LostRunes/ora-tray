@@ -133,3 +133,4 @@ main { overflow-y: auto; padding: 8px 32px 48px; }
 .chip, .ok, .with-icon, .acts .ghost { display: inline-flex; align-items: center; gap: 6px; }
 .check { display: inline-grid; place-items: center; }
 button { white-space: nowrap; }
+.ring-px { width: 24px; height: 24px; image-rendering: pixelated; flex: none; }
