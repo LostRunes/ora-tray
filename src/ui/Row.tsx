@@ -3,6 +3,7 @@ import { api } from "../api";
 import { reminderFor } from "../parse";
 import type { Commitment, CommitmentInput } from "../types";
 import { toLocalInput, when } from "./format";
+import { PixelIcon } from "./PixelIcon";
 
 const SOURCE_MARK: Record<string, string> = { manual: "", whatsapp: "WhatsApp", email: "Email" };
 
@@ -19,7 +20,7 @@ export function Row({ c, now, actions, compact = false }: { c: Commitment; now: 
   return (
     <li className={`row ${c.status}`}>
       <button className="check" title={c.status === "done" ? "Mark open" : "Done"} aria-label="Done" onClick={() => actions.toggle(c)}>
-        {c.status === "done" ? "✓" : ""}
+        {c.status === "done" ? <PixelIcon name="check" scale={1.5} /> : null}
       </button>
       <div className="body" onDoubleClick={() => actions.edit?.(c)}>
         <div className="title">{c.title}</div>
@@ -33,7 +34,7 @@ export function Row({ c, now, actions, compact = false }: { c: Commitment; now: 
       <div className="acts">
         {c.status === "open" && (
           <button className="ghost sm" title="Remind me in 1 hour" onClick={() => actions.snooze(c)}>
-            ⏰ 1h
+            <PixelIcon name="clock" scale={1.5} /> 1h
           </button>
         )}
         {!compact && actions.edit && (
@@ -43,7 +44,7 @@ export function Row({ c, now, actions, compact = false }: { c: Commitment; now: 
         )}
         {!compact && actions.remove && (
           <button className="ghost sm danger" title="Delete (also on paired devices)" onClick={() => actions.remove!(c)}>
-            ✕
+            <PixelIcon name="close" scale={1.5} title="Delete" />
           </button>
         )}
       </div>

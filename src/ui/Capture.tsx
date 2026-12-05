@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, on } from "../api";
 import { parseQuickAdd } from "../parse";
 import { fullDate } from "./format";
+import { PixelIcon } from "./PixelIcon";
 
 export default function Capture() {
   const [text, setText] = useState("");
@@ -62,13 +63,13 @@ export default function Capture() {
       />
       <div className="capture-preview">
         {state === "saved" ? (
-          <span className="ok">✓ Saved</span>
+          <span className="ok"><PixelIcon name="check" /> Saved</span>
         ) : state ? (
           <span className="err">{state}</span>
         ) : preview ? (
           <>
-            {preview.person && <span className="chip">👤 {preview.person}</span>}
-            <span className={`chip ${preview.dueAt ? "" : "dim"}`}>📅 {preview.dueAt ? fullDate(preview.dueAt) : "no due date"}</span>
+            {preview.person && <span className="chip"><PixelIcon name="person" /> {preview.person}</span>}
+            <span className={`chip ${preview.dueAt ? "" : "dim"}`}><PixelIcon name="calendar" /> {preview.dueAt ? fullDate(preview.dueAt) : "no due date"}</span>
             {preview.direction === "owed_to_me" && <span className="chip">they owe you</span>}
             <span className="chip text">“{preview.title || "…"}”</span>
           </>

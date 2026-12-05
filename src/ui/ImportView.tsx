@@ -9,6 +9,7 @@ import { parseEmlFiles } from "../importers/eml";
 import { parseWhatsApp, type DateOrder } from "../importers/whatsapp";
 import type { ImportFile } from "../types";
 import { fullDate } from "./format";
+import { PixelIcon } from "./PixelIcon";
 
 type Kind = "whatsapp" | "email";
 interface Loaded {
@@ -182,7 +183,7 @@ export default function ImportView({ notify, meNames }: { notify: (t: string) =>
                     <div>
                       <b>{r.title}</b>
                       <small>
-                        {r.direction === "i_owe" ? `you → ${r.person || "someone"}` : `${r.person || "someone"} → you`}
+                        {r.direction === "i_owe" ? "you" : r.person || "someone"} <PixelIcon name="arrow" scale={1} /> {r.direction === "i_owe" ? r.person || "someone" : "you"}
                         {r.dueAt ? ` · due ${fullDate(r.dueAt)}` : " · no date"}
                         {` · ${Math.round(r.confidence * 100)}%`}
                         {r.already ? " · already imported" : ""}

@@ -7,6 +7,7 @@ import type { Commitment, Person, SyncReport } from "../types";
 import ImportView from "./ImportView";
 import { Editor, Row, type RowActions } from "./Row";
 import SettingsView from "./SettingsView";
+import { PixelIcon } from "./PixelIcon";
 
 export type View = "list" | "people" | "import" | "settings";
 const VIEWS: [View, string][] = [
@@ -89,7 +90,7 @@ export default function MainApp({ initial }: { initial: View }) {
           ))}
         </nav>
         <div className="side-foot">
-          <div>🔒 Encrypted on this device</div>
+          <div className="with-icon"><PixelIcon name="lock" scale={1.5} /> Encrypted on this device</div>
           {syncLine && <div className="muted">{syncLine}</div>}
           {!isTauri && <div className="muted">Browser preview (mock data)</div>}
         </div>

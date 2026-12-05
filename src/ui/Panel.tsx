@@ -6,6 +6,7 @@ import { api, on } from "../api";
 import type { Commitment } from "../types";
 import { group } from "./format";
 import { Row, type RowActions } from "./Row";
+import { PixelIcon } from "./PixelIcon";
 
 export default function Panel() {
   const [items, setItems] = useState<Commitment[] | null>(null);
@@ -66,7 +67,7 @@ export default function Panel() {
       <div className="panel-body">
         {items !== null && total === 0 && (
           <div className="empty-state">
-            <div className="big">✓</div>
+            <div className="big"><PixelIcon name="check" scale={5} /></div>
             <p>No open promises.</p>
             <p className="muted small">Press Ctrl+Shift+Space anywhere to capture one, or import a chat.</p>
           </div>

@@ -304,6 +304,12 @@ fn set_autostart(app: AppHandle, on: bool) -> R<()> {
 /// One sync round. The database lock is held only to read the outbox and to merge the result,
 /// never during file I/O, so a slow or hung network folder can't freeze the tray, the panel or
 /// a Done click on a notification. `SYNC_RUN` keeps two rounds from overlapping.
+/// WebView2 flags, identical for every window (WebView2 refuses windows whose flags differ;
+/// the panel and capture box get the same string in tauri.conf.json). The first part is
+/// Tauri's default. `--disable-gpu`: these are small static pages, software drawing is plenty
+/// and saves the ~70 MB GPU process. `--renderer-process-limit=1`: one renderer for all windows.
+const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --renderer-process-limit=1";
+
 static SYNC_RUN: Mutex<()> = Mutex::new(());
 
 fn do_sync(app: &AppHandle) -> R<sync::SyncReport> {
@@ -577,6 +583,7 @@ fn show_main(app: &AppHandle, view: Option<&str>) {
     let title = if profile == "default" { "Ora".to_string() } else { format!("Ora · {profile}") };
     let url = format!("index.html#{}", view.unwrap_or("list"));
     let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+        .additional_browser_args(WEBVIEW_ARGS)
         .title(title)
         .inner_size(1000.0, 700.0)
         .min_inner_size(760.0, 520.0)

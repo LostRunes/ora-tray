@@ -14,6 +14,7 @@
       {
         "label": "panel",
         "url": "index.html#panel",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --renderer-process-limit=1",
         "title": "Ora",
         "width": 380,
         "height": 520,
@@ -29,6 +30,7 @@
       {
         "label": "capture",
         "url": "index.html#capture",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --renderer-process-limit=1",
         "title": "Ora quick capture",
         "width": 600,
         "height": 118,
