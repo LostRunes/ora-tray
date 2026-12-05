@@ -89,6 +89,11 @@ function decodeBody(body: string, h: Headers): string {
   return body;
 }
 
+const NAMED: Record<string, string> = {
+  nbsp: " ", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", mdash: "—", ndash: "–", hellip: "…", bull: "•",
+  middot: "·", copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", rupee: "₹", zwnj: "", zwj: "",
+};
+
 /** The readable text of a MIME entity: first text/plain, else text/html without tags. */
 function textOf(h: Headers, body: string): string {
   const type = (h["content-type"] ?? "text/plain").toLowerCase();
@@ -123,7 +128,7 @@ function textOf(h: Headers, body: string): string {
       .replace(/<[^>]+>/g, "")
       .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
       .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
-      .replace(/&nbsp;/g, " ")
+      .replace(/&(nbsp|rsquo|lsquo|rdquo|ldquo|mdash|ndash|hellip|bull|middot|copy|reg|trade|euro|pound|rupee|zwnj|zwj);/g, (_, n: string) => NAMED[n])
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&lt;/g, "<")
@@ -142,8 +147,10 @@ export function stripQuoted(text: string): string {
     const next = lines[i + 1] ?? "";
     if (/^--\s?$/.test(l)) break; // signature
     if (/^-{3,}\s*Original Message\s*-{3,}/i.test(l) || /^_{10,}$/.test(l.trim())) break;
-    if (/^On\b.*\bwrote:\s*$/.test(l) || (/^On\b/.test(l) && /wrote:\s*$/.test(next))) break;
-    if (/^From:\s.+/.test(l) && /^(Sent|Date|To):\s/.test(next)) break; // Outlook-style quoted header
+    // Gmail's "On Tue, 1 Dec 2026 at 10:00, Priya <p@x.com> wrote:" may be wrapped over up to 3 lines
+    if (/^On\b/.test(l) && [l, next, lines[i + 2] ?? ""].some((x) => /\bwrote:\s*$/.test(x))) break;
+    // Outlook-style quoted header, also "*From:* / *Sent:*" when bold survives as asterisks
+    if (/^\*?From:\*?\s.+/.test(l) && /^\*?(Sent|Date|To):\*?\s/.test(next)) break;
     if (/^\s*>/.test(l)) continue;
     out.push(l);
   }

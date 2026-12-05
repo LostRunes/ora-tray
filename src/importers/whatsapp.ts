@@ -16,7 +16,7 @@ const LINE =
 const SYSTEM =
   /^(?:.{0,60}?\b(?:changed the (?:subject|group|description|icon|settings)|changed this group|created group|added|removed|left|joined|pinned a message|security code|is now an admin|turned (?:on|off) disappearing)\b)|^Messages and calls are end-to-end encrypted/i;
 const EDITED = /\s*<This message was edited>\s*$/i;
-const SKIP = /^(?:<media omitted>|<attached:.*>|image omitted|video omitted|audio omitted|sticker omitted|gif omitted|document omitted|this message was deleted|you deleted this message|null|<this message was edited>)$/i;
+const SKIP = /^(?:<media omitted>|<attached:.*>|image omitted|video omitted|audio omitted|sticker omitted|gif omitted|document omitted|this message was deleted|you deleted this message|null|<this message was edited>|missed (?:voice|video) call|(?:voice|video) call|waiting for this message)\.?$/i;
 
 export interface WhatsAppChat {
   messages: ChatMessage[];
@@ -56,7 +56,9 @@ export function parseWhatsApp(text: string, fileName: string, order: DateOrder =
       return;
     }
     const sender = body.slice(0, colon).replace(/^‎/, "").trim();
-    if (SYSTEM.test(sender)) {
+    const rawSaid = body.slice(colon + 2);
+    // iOS writes group events as "<group name>: ‎Yash added you" (the text starts with U+200E)
+    if (SYSTEM.test(sender) || (rawSaid.startsWith("‎") && SYSTEM.test(rawSaid.slice(1)))) {
       skipped++;
       return;
     }

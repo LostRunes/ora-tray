@@ -84,3 +84,12 @@ test("a leading 'Sure' is not read as someone's name", () => {
   assert.equal(f[0].direction, "i_owe");
   assert.equal(new Date(f[0].dueAt!).getHours(), 20);
 });
+
+test("tester findings: doubt, travel, 'tension mat le', 'Yes, will do', 'make sure'", () => {
+  for (const line of ["Me: I don't think I'll send it tomorrow", "Me: Not sure if I can send it today", "Me: I'm going to Delhi on Friday"])
+    assert.deepEqual(one(line), [], line);
+  assert.equal(one("Me: Bhai tension mat le, kal bhej dunga")[0]?.direction, "i_owe");
+  assert.equal(one("Me: Yes, will do by EOD")[0]?.direction, "i_owe");
+  assert.equal(one("Me: Sure Yash, will send it tomorrow")[0]?.direction, "i_owe");
+  assert.equal(one("Yash: Make sure you send it by Monday")[0]?.title, "Send it");
+});

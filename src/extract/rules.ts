@@ -26,7 +26,7 @@ const NEGATION = /\b(?:won['’]?t|can['’]?t|cannot|not going to|nahi|nahin|nh
 // Requests: "can you…", "please…", "kar dena", "bhej do". Made by me = I'm waiting on them;
 // made of me = I owe it (only if I don't answer with my own promise).
 const REQUEST =
-  /^(?:(?:hey|hi|hello|dear|ok|okay|so|and|also|bhai|yaar)(?: [A-Za-z]+)?[,\s]+)?(?:[A-Za-z]+,?\s+(?=can|could|would|will|please|pls|kindly))?(?:(?:can|could|would|will) (?:you|u)(?: please| pls)?|please|pls|plz|kindly|make sure (?:you |to )?|(?:you )?(?:need|have) to|(?:i )?need you to|remember to|don['’]?t forget to)\s+(.+)/i;
+  /^(?:(?:hey|hi|hello|dear|ok|okay|so|and|also|bhai|yaar)(?: [A-Za-z]+)?[,\s]+)?(?:[A-Za-z]+,?\s+(?=can|could|would|will|please|pls|kindly))?(?:(?:can|could|would|will) (?:you|u)(?: please| pls)?|please|pls|plz|kindly|make sure(?: you| to)?|(?:you )?(?:need|have) to|(?:i )?need you to|remember to|don['’]?t forget to)\s+(.+)/i;
 const HI_REQUEST = /\b(?:[a-z]+\s+)?(?:kar|bhej|de|bata|dekh|share kar|send kar|check kar|review kar|confirm kar|book kar)\s*(?:do|dena|dijiye|dijiyega|dena please)\b/i;
 // A bare line counts as an instruction only with a real deadline word: "Report by Friday", not "Flight lands tomorrow".
 const DEADLINE = /\b(?:by|before|until|till|no later than|eod|end of (?:the )?day|asap|tak)\b/i;
@@ -35,9 +35,12 @@ const NOT_A_TASK =
 // "Rohit will send it" / "Rohit kal bhej dega": a promise made for someone else. Not the speaker's, and
 // not addressed to me, so the rules skip it (see PARSER_LIMITS.md).
 // "Sure, will send it", "Ok I'll check": a leading acknowledgement is not the subject.
-const FILLER = /^(?:sure|ok|okay|yes|yeah|yep|yup|haan|ha|done|alright|cool|fine|noted|great|definitely|absolutely|of course)\b[,!.\s]+/i;
+const FILLER =
+  /^(?:(?:sure|ok|okay|yes|yeah|yep|yup|haan|ha|done|alright|cool|fine|noted|great|definitely|absolutely|of course|no worries|no problem|np)\b[,!.\s]+)+(?:[A-Z][a-z]+[,!]?\s+(?=will\b|shall\b|gonna\b|I\b|I['’]))?/i;
+// Doubt said before the promise: "I don't think I'll…", "not sure if I can…", "I said I'll… but".
+const DOUBT = /\b(?:don['’]?t think|doubt|not sure|unsure|no idea if|i said i['’]?ll|i wish i could)\b|\bbut\s+(?:i\s+)?(?:can['’]?t|won['’]?t|couldn['’]?t)\b/i;
 // "I'll let you know", "let me know", "I will not be able to": future tense that is not a promise.
-const NOT_A_PROMISE = /^(?:not|never|no longer|know|think|see|guess|explain|say|be honest|be there for you)\b|\bnot (?:be )?able\b|\bunable\b/i;
+const NOT_A_PROMISE = /^(?:not|never|no longer|know|think|see|guess|explain|say|be honest|be there for you|kill|murder)\b|\bnot (?:be )?able\b|\bunable\b/i;
 // "Please find attached", "please note", "feel free": polite formulas, not requests.
 const NOT_A_REQUEST = /^(?:find|see (?:attached|below|above)|note|let me know|feel free|excuse|ignore|accept|forgive|don['’]?t hesitate|do let me know|reach out)\b/i;
 const THIRD_PERSON = /^(?!(?:I|We|i|we)\b)[A-Z][a-z]+\s+(?:will|['’]ll|is going to|is gonna)\b|\b(?:dega|degi|karega|karegi|bhejega|bhejegi)\b/;
@@ -75,7 +78,12 @@ export function extractWithRules(messages: ChatMessage[], me: string[]): Candida
     p.index > f.index &&
     p.index <= f.index + 3 &&
     (contentWords(p.title).length === 0 || sharesWord(p.title, f.title));
-  const kept = found.filter((f) => f.kind !== "request" || !found.some((p) => answers(p, f)));
+  // Only the next 3 messages can answer a request: look those up by index instead of
+  // scanning every found item (keeps a 10k-message import linear).
+  const byIndex = new Map<number, Found[]>();
+  for (const p of found) byIndex.set(p.index, [...(byIndex.get(p.index) ?? []), p]);
+  const answered = (f: Found) => [1, 2, 3].some((d) => (byIndex.get(f.index + d) ?? []).some((p) => answers(p, f)));
+  const kept = found.filter((f) => f.kind !== "request" || !answered(f));
   const seen = new Set<string>();
   return kept
     .filter((f) => {
@@ -99,7 +107,8 @@ function sharesWord(a: string, b: string): boolean {
 
 /** "Thursday nahi, Monday tak": the "nahi" moves the date, it doesn't cancel the promise. */
 function withoutMovedDate(s: string): string {
-  return s.replace(/\b[a-z]+\s+nahi\s*[,;]/gi, " ");
+  // also "tension mat le" / "chinta mat karo" (= don't worry), which is reassurance, not a refusal
+  return s.replace(/\b[a-z]+\s+nahi\s*[,;]/gi, " ").replace(/\b(?:tension|chinta|fikar|fikr)\s+(?:mat|na)\s+\w+/gi, " ");
 }
 
 /** "Priya can you…", "Yash, I'll…": a name at the start of a sentence is who it is said to. */
@@ -130,6 +139,9 @@ function promiseIn(raw: string, msg: ChatMessage, mine: boolean, person: string)
   const sentence = raw.replace(FILLER, "");
   if (SARCASM.test(sentence) || THIRD_PERSON.test(sentence)) return null;
   if (/\?\s*$/.test(sentence)) return null; // "I'll send it tomorrow?" is a question, not a promise
+  if (DOUBT.test(sentence)) return null;
+  // "I'm going to Delhi on Friday" is travel, not a promise: "going to" needs a verb after it
+  if (/\b(?:[Ii]['’]?m|[Ii] am)\s+(?:going to|gonna)\s+[A-Z]/.test(sentence)) return null;
   let body: string | null = null;
   let hinglish = false;
   const en = sentence.match(PROMISE) ?? sentence.match(BARE_WILL);
@@ -148,7 +160,9 @@ function promiseIn(raw: string, msg: ChatMessage, mine: boolean, person: string)
   let text = rest;
   if (mine && person) text = text.replace(/\b(?:you|u)\b/i, person);
   if (!mine) text = text.replace(/\b(?:you|u)\b/i, "me").replace(/\byour\b/i, "my");
-  const title = tidyTitle(text);
+  // "Yes, will do by EOD": the date took the only other word. Still my promise; when it answers a
+  // request, the request's wording is kept instead (see `answers` above).
+  const title = tidyTitle(text).length >= 3 ? tidyTitle(text) : at !== null ? "Will do" : "";
   if (title.length < 3) return null;
   return {
     kind: "promise",

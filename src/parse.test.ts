@@ -94,3 +94,19 @@ test("review fixes: 'at 5:30', 'by 5', calendar dates, lowercase sat/sun, past '
   const fridayNight = new Date(2026, 11, 4, 20, 0).getTime();
   assert.equal(ymdh(at("end of week", fridayNight)), "12/11 17:00");
 });
+
+test("tester findings: night hours, p.m., ghante mein, real calendar dates, links, possessive weekdays", () => {
+  assert.equal(ymdh(at("tonight at 11")), "12/3 23:00");
+  assert.equal(ymdh(at("tonight at 1am")), "12/4 1:00");
+  assert.equal(ymdh(at("raat 1 baje")), "12/4 1:00");
+  assert.equal(ymdh(at("by 5 p.m.")), "12/3 17:00");
+  assert.equal(ymdh(at("2 ghante mein")), "12/3 12:00");
+  assert.equal(ymdh(at("do din mein")), "12/5 10:00");
+  assert.equal(ymdh(at("on the 31st", new Date(2026, 10, 5, 10).getTime())), "12/31 9:00");
+  assert.equal(at("31 Feb"), null);
+  assert.equal(at("pick the 2nd option please"), null);
+  assert.equal(at("see https://x.com/monday-review"), null);
+  assert.equal(parseWhen("see https://x.com/monday-review", NOW).rest, "see https://x.com/monday-review");
+  assert.equal(ymdh(at("I saw Monday's deck, send by friday")), "12/4 9:00");
+  assert.equal(parseQuickAdd("Talk to Mr. Sharma tomorrow", NOW).person, "Sharma");
+});

@@ -54,11 +54,15 @@ export interface When {
  * Dates without a time: 9 AM; tonight / aaj raat: 8 PM; EOD / today: 6 PM; end of week: Fri 5 PM.
  */
 export function parseWhen(text: string, now = Date.now()): When {
-  let rest = ` ${text} `;
+  // Collapse whitespace once and mask links up front: keeps every regex below linear on long
+  // or odd input, and "https://x.com/monday-review" is not read as Monday.
+  let rest = ` ${text.replace(/\bhttps?:\/\/\S+/gi, (u) => u.replace(/[a-z]/gi, "x")).replace(/\s+/g, " ").slice(0, 2000)} `;
+  const urls = [...text.matchAll(/\bhttps?:\/\/\S+/gi)].map((u) => u[0]);
   let day: number | null = null; // start of the day, local time
   let hour: number | null = null;
   let minute = 0;
   let relative: number | null = null;
+  let nextDay = false; // "tonight at 1am": the night belongs to today, the clock to tomorrow
 
   const take = (re: RegExp): RegExpMatchArray | null => {
     const m = rest.match(re);
@@ -71,17 +75,25 @@ export function parseWhen(text: string, now = Date.now()): When {
   take(new RegExp(`\\bnot\\s+(?:${WD_RE}|tomorrow|today)\\s*[,;]`, "i"));
 
   let m: RegExpMatchArray | null;
-  if ((m = take(/\b(?:in|within)\s+(\d+|an?|half an)\s*(min(?:ute)?s?|hours?|hrs?|ghante|days?|din|weeks?)\b/i))) {
-    const n = m[1].startsWith("half") ? 0.5 : /^an?$/i.test(m[1]) ? 1 : Number(m[1]);
+  if (
+    (m = take(/\b(?:in|within)\s+(\d+|an?|half an|ek|do|teen)\s*(min(?:ute)?s?|hours?|hrs?|ghante?|days?|din|weeks?|hafte)\b/i)) ||
+    (m = take(/\b(\d+|ek|do|teen)\s*(min(?:ute)?s?|ghante?|din|hafte)\s+(?:mein|me|main)\b/i))
+  ) {
+    const words: Record<string, number> = { a: 1, an: 1, ek: 1, do: 2, teen: 3 };
+    const n = m[1].startsWith("half") ? 0.5 : (words[m[1].toLowerCase()] ?? Number(m[1]));
     const unit = m[2].toLowerCase();
-    const ms = unit.startsWith("min") ? 60_000 : /^(h|g)/.test(unit) ? HOUR : /^(d)/.test(unit) ? DAY : 7 * DAY;
-    relative = now + n * ms;
+    // days and weeks are calendar days (same wall-clock time across a DST change)
+    if (/^(?:d|w|haf)/.test(unit)) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + n * (/^d/.test(unit) ? 1 : 7));
+      relative = d.getTime();
+    } else relative = now + n * (unit.startsWith("min") ? 60_000 : HOUR);
   }
 
   // Time of day: 5pm, 5:30 pm, 17:00, at 6, noon, "shaam 5 baje", "5 baje"
   const partOfDay = rest.match(/\b(subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\b/i)?.[1]?.toLowerCase();
-  if ((m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i))) {
-    hour = (Number(m[1]) % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0);
+  if ((m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?\s?m\b\.?/i))) {
+    hour = (Number(m[1]) % 12) + (m[3].toLowerCase() === "p" ? 12 : 0);
     minute = Number(m[2] ?? 0);
   } else if ((m = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) {
     hour = Number(m[1]);
@@ -97,8 +109,12 @@ export function parseWhen(text: string, now = Date.now()): When {
   ) {
     const h = Number(m[1]);
     minute = Number(m[2] ?? 0);
-    const pm = partOfDay ? /shaam|sham|evening|raat|night|dopahar|afternoon/.test(partOfDay) : h >= 1 && h <= 7;
-    hour = pm && h < 12 ? h + 12 : h; // "at 6" / "6 baje" means 6 PM; "subah 6 baje" 6 AM
+    const night = /tonight|aaj raat/i.test(rest) || (partOfDay !== undefined && /raat|night/.test(partOfDay));
+    const pm = night || partOfDay ? night || /shaam|sham|evening|dopahar|afternoon/.test(partOfDay ?? "") : h >= 1 && h <= 7;
+    if (night && (h === 12 || h <= 4)) {
+      hour = h % 12; // "raat 1 baje", "tonight at 12": after midnight
+      nextDay = true;
+    } else hour = pm && h < 12 ? h + 12 : h; // "at 6" / "6 baje" means 6 PM; "subah 6 baje" 6 AM
   }
 
   const today = startOfDay(now);
@@ -114,31 +130,48 @@ export function parseWhen(text: string, now = Date.now()): When {
   const takeDate = (): number | null => {
     const dm = rest.match(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b`, "i"));
     const md = rest.match(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+)?${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "i"));
-    const ord = rest.match(/\b(?:by\s+|on\s+|before\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/i);
+    // a bare "the 2nd" is too often not a date ("the 2nd option"): it needs by / on / before / till
+    const ord = rest.match(/\b(?:by|on|before|till|until)\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b/i);
     const found = dm ? { m: dm, d: Number(dm[1]), mon: monthIndex(dm[2]) } : md ? { m: md, d: Number(md[2]), mon: monthIndex(md[1]) } : ord ? { m: ord, d: Number(ord[1]), mon: -1 } : null;
     if (!found || found.d < 1 || found.d > 31) return null;
+    const saved = rest;
     rest = rest.replace(found.m[0], " ");
     const t = new Date(today);
+    // Date(y, m, 31) silently rolls over to the next month: only accept a real date.
+    const real = (y: number, mo: number) => {
+      const d = new Date(y, mo, found.d);
+      return d.getDate() === found.d ? d.getTime() : null;
+    };
+    const y = t.getFullYear();
     if (found.mon >= 0) {
-      let cand = new Date(t.getFullYear(), found.mon, found.d).getTime();
-      if (cand < today) cand = new Date(t.getFullYear() + 1, found.mon, found.d).getTime();
-      return cand;
+      for (const yy of [y, y + 1, y + 2, y + 3, y + 4]) {
+        const c = real(yy, found.mon);
+        if (c !== null && c >= today) return c; // 29 Feb: the next leap year
+      }
+      rest = saved; // "31 Feb" is not a date: leave the words in the title
+      return null;
     }
-    let cand = new Date(t.getFullYear(), t.getMonth(), found.d).getTime();
-    if (cand < today) cand = new Date(t.getFullYear(), t.getMonth() + 1, found.d).getTime();
-    return cand;
+    for (let k = 0; k < 12; k++) {
+      const c = real(y, t.getMonth() + k); // "on the 31st": the next month that has a 31st
+      if (c !== null && c >= today) return c;
+    }
+    rest = saved;
+    return null;
   };
   // Weekdays. "sat", "sun" and "wed" are also English words, so in lowercase they need a lead-in
   // ("by sat", "on wed") to count.
   const takeWeekday = (): RegExpMatchArray | null => {
     const re = new RegExp(`\\b(by\\s+|on\\s+|before\\s+|this\\s+|next\\s+|coming\\s+)?${WD_RE}(?:\\s+tak|\\s+ko)?\\b`, "gi");
-    for (const wm of rest.matchAll(re)) {
+    const ok = [...rest.matchAll(re)].filter((wm) => {
       const bare = !wm[1] && !/\s(?:tak|ko)$/i.test(wm[0]);
-      if (bare && /^(?:sat|sun|wed)$/.test(wm[0].trim())) continue; // lowercase, short, no lead-in
-      rest = rest.replace(wm[0], " ");
-      return wm;
-    }
-    return null;
+      if (bare && /^(?:sat|sun|wed)$/.test(wm[0].trim())) return false; // lowercase, short, no lead-in
+      return !/^['’]s\b/.test(rest.slice(wm.index! + wm[0].length)); // "Monday's deck" is not a due date
+    });
+    // "saw Monday's deck, send it by Friday": a weekday after by/on/before wins over a bare one
+    const wm = ok.find((x) => x[1]) ?? ok[0];
+    if (!wm) return null;
+    rest = rest.replace(wm[0], " ");
+    return wm;
   };
 
   // "EOD" sets the time; the day comes from another word ("tomorrow EOD", "Monday EOD") or is today.
@@ -148,6 +181,8 @@ export function parseWhen(text: string, now = Date.now()): When {
   if ((m = take(/\b(?:by\s+|before\s+)?(?:tonight|this evening|aaj raat)(?:\s+tak)?\b/i))) {
     day = today;
     if (hour === null) hour = 20;
+    else if (hour < 5) nextDay = true; // "tonight at 1am"
+    else if (hour < 12) hour += 12; // "tonight at 11"
   } else if ((m = take(/\b(?:by\s+|before\s+)?(?:today|aaj)(?:\s+tak)?\b/i))) {
     day = today;
     tod(18);
@@ -183,18 +218,19 @@ export function parseWhen(text: string, now = Date.now()): When {
   if (eod && day === null) day = today;
   let at: number | null = relative;
   if (at === null && (day !== null || hour !== null)) {
-    at = atTime(day ?? today, hour ?? 9, minute);
+    at = atTime(nextDay ? addDays(day ?? today, 1) : (day ?? today), hour ?? 9, minute);
     if (day === null && at <= now) at = atTime(addDays(today, 1), hour ?? 9, minute); // "at 6pm" when it's 7pm -> tomorrow
     // "today" / "EOD" / "tonight" said after that hour: still today, but not already overdue
     else if (day === today && at <= now) at = Math.min(now + HOUR, atTime(today, 23, 59));
   }
+  for (const u of urls) rest = rest.replace(u.replace(/[a-z]/gi, "x"), u); // put the links back
   // "tomorrow morning", "kal subah": the part of day was used for the time, so drop it from the text
   if (partOfDay && at !== null) rest = rest.replace(new RegExp(`\\b${partOfDay}\\b`, "i"), " ");
   rest = rest.replace(/\s+tak\b/gi, " ");
   return { at, rest: rest.replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").trim() };
 }
 
-const NOT_NAMES = new Set(["The", "A", "An", "My", "Our", "Them", "Him", "Her", "Me", "You", "Everyone", "Team", "All", "It", "This", "That"]);
+const NOT_NAMES = new Set(["Mr", "Mrs", "Ms", "Dr", "Sir", "Madam", "The", "A", "An", "My", "Our", "Them", "Him", "Her", "Me", "You", "Everyone", "Team", "All", "It", "This", "That"]);
 const PERSON_VERBS =
   /\b(?:send|reply to|respond to|call|email|mail|text|message|ping|tell|ask|pay|meet|thank|remind|follow up with|get back to|share with|invite|introduce)\s+([A-Z][a-z]+)\b/;
 
@@ -202,6 +238,8 @@ const PERSON_VERBS =
 export function guessPerson(text: string): string {
   const at = text.match(/(?:^|\s)@([A-Za-z][\w-]*)/); // "@yash", but not an email address
   if (at) return cap(at[1]);
+  // "Mr. Sharma" -> Sharma
+  text = text.replace(/\b(?:Mr|Mrs|Ms|Dr|Prof)\.?\s+(?=[A-Z])/g, "");
   const m = text.replace(/^\s*[A-Z]/, (c) => c.toLowerCase()).match(PERSON_VERBS);
   if (m && !NOT_NAMES.has(m[1])) return m[1];
   for (const w of text.matchAll(/\b(?:with|to|for|from)\s+([A-Z][a-z]+)\b/g)) {
@@ -217,12 +255,9 @@ export function cap(s: string): string {
 export function tidyTitle(s: string): string {
   let t = s.replace(/(^|\s)@(\w+)/g, "$1$2").replace(/\s+/g, " ").replace(/^[\s,.;:-]+|[\s,.;:!-]+$/g, "");
   t = t.replace(/^(?:also|just|definitely|quickly|then|sure|ok|okay|haan|ha)[,\s]+/i, "");
-  // drop words left dangling after the date words were removed ("book the room for")
-  let prev = "";
-  while (prev !== t) {
-    prev = t;
-    t = t.replace(/\s+(?:by|on|at|before|for|until|till|this|next|ko|se)$/i, "").replace(/[\s,.;:!-]+$/, "");
-  }
+  // drop words left dangling after the date words were removed ("book the room for"); one
+  // linear pass, so a pathological "by by by ..." can't make it slow
+  t = t.replace(/(?:[\s,.;:!-]*\b(?:by|on|at|before|for|until|till|this|next|ko|se))*[\s,.;:!-]*$/i, "");
   return cap(t);
 }
 
