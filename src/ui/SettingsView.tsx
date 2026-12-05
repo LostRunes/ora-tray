@@ -185,7 +185,10 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
   // Poll the relay while a pairing is in progress (only while this screen is open).
   useEffect(() => {
     if (mode === "idle" || (mode === "join" && !words)) return;
+    let busy = false; // a slow relay must not stack up overlapping checks
     const t = setInterval(async () => {
+      if (busy) return;
+      busy = true;
       try {
         const st = mode === "invite" ? await api.pairCheckInvite() : await api.pairCheckJoin();
         setStatus(st);
@@ -199,6 +202,8 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
         }
       } catch (e) {
         notify(String(e));
+      } finally {
+        busy = false;
       }
     }, 1500);
     return () => clearInterval(t);

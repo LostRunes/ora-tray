@@ -31,6 +31,13 @@ function addDays(dayStart: number, n: number): number {
   return d.getTime();
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+
+function monthIndex(word: string): number {
+  return MONTHS.indexOf(word.toLowerCase().slice(0, 3));
+}
+
 function weekdayIndex(word: string): number {
   const w = word.toLowerCase().slice(0, 3);
   return WEEKDAYS.findIndex((d) => d.startsWith(w));
@@ -79,9 +86,15 @@ export function parseWhen(text: string, now = Date.now()): When {
   } else if ((m = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) {
     hour = Number(m[1]);
     minute = Number(m[2]);
+    // "at 5:30" means 17:30 like "at 5" does; "05:30" and "subah 5:30" stay morning
+    const morning = partOfDay && /subah|morning/.test(partOfDay);
+    if (!m[1].startsWith("0") && hour >= 1 && hour <= 7 && !morning) hour += 12;
   } else if ((m = take(/\b(?:at\s+)?noon\b/i))) {
     hour = 12;
-  } else if ((m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*baje\b/i)) || (m = take(/\bat\s+(\d{1,2})\b/i))) {
+  } else if (
+    (m = take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*baje\b/i)) ||
+    (m = take(/\b(?:at|by)\s+(\d{1,2})\b(?![\d:./%]|\s*[A-Za-z%])/i))
+  ) {
     const h = Number(m[1]);
     minute = Number(m[2] ?? 0);
     const pm = partOfDay ? /shaam|sham|evening|raat|night|dopahar|afternoon/.test(partOfDay) : h >= 1 && h <= 7;
@@ -94,6 +107,38 @@ export function parseWhen(text: string, now = Date.now()): When {
     hour = partOfDay
       ? ({ subah: 9, morning: 9, dopahar: 14, afternoon: 14, shaam: 18, sham: 18, evening: 18, raat: 20, night: 20 } as Record<string, number>)[partOfDay]
       : fallback;
+  };
+
+  // "12 Dec", "Dec 12th", "on the 15th": this year's date, or next year's / next month's if it has passed.
+  let dated: number | null = null;
+  const takeDate = (): number | null => {
+    const dm = rest.match(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b`, "i"));
+    const md = rest.match(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+)?${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "i"));
+    const ord = rest.match(/\b(?:by\s+|on\s+|before\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/i);
+    const found = dm ? { m: dm, d: Number(dm[1]), mon: monthIndex(dm[2]) } : md ? { m: md, d: Number(md[2]), mon: monthIndex(md[1]) } : ord ? { m: ord, d: Number(ord[1]), mon: -1 } : null;
+    if (!found || found.d < 1 || found.d > 31) return null;
+    rest = rest.replace(found.m[0], " ");
+    const t = new Date(today);
+    if (found.mon >= 0) {
+      let cand = new Date(t.getFullYear(), found.mon, found.d).getTime();
+      if (cand < today) cand = new Date(t.getFullYear() + 1, found.mon, found.d).getTime();
+      return cand;
+    }
+    let cand = new Date(t.getFullYear(), t.getMonth(), found.d).getTime();
+    if (cand < today) cand = new Date(t.getFullYear(), t.getMonth() + 1, found.d).getTime();
+    return cand;
+  };
+  // Weekdays. "sat", "sun" and "wed" are also English words, so in lowercase they need a lead-in
+  // ("by sat", "on wed") to count.
+  const takeWeekday = (): RegExpMatchArray | null => {
+    const re = new RegExp(`\\b(by\\s+|on\\s+|before\\s+|this\\s+|next\\s+|coming\\s+)?${WD_RE}(?:\\s+tak|\\s+ko)?\\b`, "gi");
+    for (const wm of rest.matchAll(re)) {
+      const bare = !wm[1] && !/\s(?:tak|ko)$/i.test(wm[0]);
+      if (bare && /^(?:sat|sun|wed)$/.test(wm[0].trim())) continue; // lowercase, short, no lead-in
+      rest = rest.replace(wm[0], " ");
+      return wm;
+    }
+    return null;
   };
 
   // "EOD" sets the time; the day comes from another word ("tomorrow EOD", "Monday EOD") or is today.
@@ -118,10 +163,14 @@ export function parseWhen(text: string, now = Date.now()): When {
     const cur = new Date(today).getDay();
     let add = isEnd ? (5 - cur + 7) % 7 : (1 - cur + 7) % 7; // Friday, or next Monday
     if (add === 0 && !isEnd) add = 7;
-    day = addDays(today, add);
     tod(isEnd ? 17 : 9);
-  } else if ((m = take(new RegExp(`\\b(?:by\\s+|on\\s+|before\\s+|this\\s+|next\\s+|coming\\s+)?${WD_RE}(?:\\s+tak|\\s+ko)?\\b`, "i")))) {
-    const target = weekdayIndex(m[1]);
+    if (add === 0 && atTime(today, hour!, minute) <= now) add = 7; // "end of week" said on Friday night
+    day = addDays(today, add);
+  } else if ((dated = takeDate()) !== null) {
+    day = dated;
+    tod(9);
+  } else if ((m = takeWeekday())) {
+    const target = weekdayIndex(m[2]);
     const cur = new Date(today).getDay();
     let add = (target - cur + 7) % 7;
     tod(9);
@@ -136,6 +185,8 @@ export function parseWhen(text: string, now = Date.now()): When {
   if (at === null && (day !== null || hour !== null)) {
     at = atTime(day ?? today, hour ?? 9, minute);
     if (day === null && at <= now) at = atTime(addDays(today, 1), hour ?? 9, minute); // "at 6pm" when it's 7pm -> tomorrow
+    // "today" / "EOD" / "tonight" said after that hour: still today, but not already overdue
+    else if (day === today && at <= now) at = Math.min(now + HOUR, atTime(today, 23, 59));
   }
   // "tomorrow morning", "kal subah": the part of day was used for the time, so drop it from the text
   if (partOfDay && at !== null) rest = rest.replace(new RegExp(`\\b${partOfDay}\\b`, "i"), " ");

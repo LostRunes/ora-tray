@@ -1,5 +1,5 @@
 // AI promise finder behind the same Extractor interface. It sends the messages (and only
-// the messages) to Groq's hosted Llama model; the API key stays in the OS keychain and the
+// the messages) to Groq's hosted model (openai/gpt-oss-120b, see src-tauri/src/ai.rs); the API key stays in the OS keychain and the
 // request is made by Rust (api.aiChat). Off unless the user saves a key and picks it.
 
 import { api } from "../api";
@@ -7,9 +7,13 @@ import type { Candidate, ChatMessage, Extractor } from "./types";
 import { firstName, isMe } from "./types";
 
 const SYSTEM = `You find commitments (promises) in chat and email messages.
-A commitment is a specific action someone says THEY will do, or that the user asked someone to do.
+Include ALL of these, from every participant (group chats too, even if not addressed to the user):
+1. Someone commits, in the first person, to a specific action: "I'll send", "will share it", "we'll plan",
+   "bhej dunga", "kar dungi", "le lungi". Hinglish counts. A short "will do" that answers a request counts.
+2. The user asks someone to do something ("can you...", "please confirm..."): owner "them".
+3. Someone asks the user to do something and the user doesn't refuse: owner "me".
+   If the user then promises it in a later message, output only the user's promise.
 Rules:
-- Only first-person commitments by the author ("I'll send", "bhej dungi", "kar denge"). Hinglish counts.
 - Skip hedges ("I'll try", "maybe", "koshish karunga"), sarcasm (eye-roll emoji, "haan haan sure"),
   suggestions to nobody in particular ("someone should..."), and promises made for a third person ("Rohit will send it").
 - Skip promises that the same author cancels later in the messages ("nahi ho payega", "can't make it").
@@ -33,13 +37,16 @@ interface Reply {
 
 export const groqExtractor: Extractor = {
   id: "groq",
-  label: "AI (Groq, Llama 3.3 70B)",
+  label: "AI model (Groq)",
   offline: false,
   async extract(messages: ChatMessage[], me: string[]): Promise<Candidate[]> {
     const out: Candidate[] = [];
     const BATCH = 60;
+    const CONTEXT = 6; // the end of the previous batch, so a reply at the start of a batch has its question
     for (let start = 0; start < messages.length; start += BATCH) {
-      const batch = messages.slice(start, start + BATCH);
+      const from = Math.max(0, start - CONTEXT);
+      const batch = messages.slice(from, start + BATCH);
+      const firstNew = start - from; // promises found in the context messages were reported last time
       const lines = batch.map((m, i) => ({
         i,
         from: isMe(m.sender, me) ? "ME (the user)" : m.sender,
@@ -57,8 +64,10 @@ export const groqExtractor: Extractor = {
       }
       for (const p of reply.promises ?? []) {
         const msg = batch[p.i];
-        if (!msg || !p.action?.trim()) continue;
-        const due = p.due ? new Date(p.due).getTime() : NaN;
+        if (!msg || p.i < firstNew || !p.action?.trim()) continue;
+        // "2026-12-04" alone would be read as UTC midnight: give it the 09:00 local default instead.
+        const dueText = p.due && /^\d{4}-\d{2}-\d{2}$/.test(p.due.trim()) ? `${p.due.trim()}T09:00` : p.due;
+        const due = dueText ? new Date(dueText).getTime() : NaN;
         out.push({
           ref: msg.ref,
           quote: p.quote?.trim() || msg.text.slice(0, 140),

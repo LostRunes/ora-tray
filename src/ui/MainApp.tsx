@@ -42,7 +42,11 @@ export default function MainApp({ initial }: { initial: View }) {
       on<SyncReport>("sync-status", (r) => setSyncLine(r.peers.length ? `Synced with ${r.peers.length} device${r.peers.length > 1 ? "s" : ""}` : "")),
       on<string>("sync-error", (e) => setSyncLine(`Sync: ${e}`)),
     ];
-    return () => offs.forEach((f) => f());
+    const tick = setInterval(() => setNow(Date.now()), 60_000); // "due in 5 min" stays true while open
+    return () => {
+      offs.forEach((f) => f());
+      clearInterval(tick);
+    };
   }, [refresh]);
 
   useEffect(() => {
@@ -166,6 +170,7 @@ function PeopleView({ items, now, actions, notify }: { items: Commitment[]; now:
               <button
                 className="ghost danger sm"
                 onClick={async () => {
+                  if (!window.confirm(`Delete all ${theirs.length} promise${theirs.length === 1 ? "" : "s"} about ${sel}, on every synced device? This can't be undone.`)) return;
                   const n = await api.deletePerson(sel);
                   notify(`Deleted ${n} promise${n === 1 ? "" : "s"} about ${sel}`);
                   setSel(null);

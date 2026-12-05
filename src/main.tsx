@@ -8,10 +8,29 @@ import Capture from "./ui/Capture";
 import MainApp, { type View } from "./ui/MainApp";
 import Panel from "./ui/Panel";
 
+/** A crash in one screen shows a message with a reload button instead of a blank window. */
+class Boundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
+  state = { error: "" };
+  static getDerivedStateFromError(e: unknown) {
+    return { error: String(e) };
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="crash">
+        <p>Something went wrong: {this.state.error}</p>
+        <button onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    );
+  }
+}
+
 const route = window.location.hash.replace("#", "");
 document.documentElement.dataset.window = route === "panel" || route === "capture" ? route : "main";
 
 const root =
   route === "panel" ? <Panel /> : route === "capture" ? <Capture /> : <MainApp initial={(["people", "import", "settings"].includes(route) ? route : "list") as View} />;
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>{root}</React.StrictMode>);
+ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>
+    <Boundary>{root}</Boundary>
+  </React.StrictMode>);

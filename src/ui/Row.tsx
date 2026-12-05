@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { reminderFor } from "../parse";
 import type { Commitment, CommitmentInput } from "../types";
 import { toLocalInput, when } from "./format";
 
@@ -52,6 +53,8 @@ export function Row({ c, now, actions, compact = false }: { c: Commitment; now: 
 
 export function Editor({ item, onClose, notify }: { item: Commitment; onClose: () => void; notify: (t: string) => void }) {
   const [f, setF] = useState<CommitmentInput>({ ...item });
+  // Moving the due date moves the reminder with it, unless the user set the reminder by hand.
+  const [remindTouched, setRemindTouched] = useState(false);
   const save = async () => {
     try {
       await api.save({ ...f, id: item.id });
@@ -83,11 +86,19 @@ export function Editor({ item, onClose, notify }: { item: Commitment; onClose: (
           </label>
           <label>
             Due
-            <input type="datetime-local" value={toLocalInput(f.dueAt)} onChange={(e) => setF({ ...f, dueAt: dt(e.target.value) })} />
+            <input type="datetime-local" value={toLocalInput(f.dueAt)} onChange={(e) => {
+                const dueAt = dt(e.target.value);
+                setF({ ...f, dueAt, remindAt: remindTouched ? f.remindAt : dueAt === null ? null : reminderFor(dueAt) });
+              }}
+            />
           </label>
           <label>
             Remind me
-            <input type="datetime-local" value={toLocalInput(f.remindAt)} onChange={(e) => setF({ ...f, remindAt: dt(e.target.value) })} />
+            <input type="datetime-local" value={toLocalInput(f.remindAt)} onChange={(e) => {
+                setRemindTouched(true);
+                setF({ ...f, remindAt: dt(e.target.value) });
+              }}
+            />
           </label>
         </div>
         <label>

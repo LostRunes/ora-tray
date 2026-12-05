@@ -22,6 +22,16 @@ export function toInput(c: Candidate, source: "whatsapp" | "email", fileLabel: s
     dueAt: c.dueAt,
     // Already overdue at import time: it shows as overdue in the panel, but no toast storm.
     remindAt: c.dueAt !== null && c.dueAt > Date.now() ? reminderFor(c.dueAt) : null,
-    sourceRef: `${c.ref}|${c.title.toLowerCase()}`,
+    sourceRef: sourceRefOf(c),
   };
+}
+
+/**
+ * Identity of an imported promise, used to skip it on a second import: the message it came from
+ * plus the quoted words (normalised). Not the title, which the user may edit and which differs
+ * between extractors.
+ */
+export function sourceRefOf(c: Candidate): string {
+  const words = c.quote.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 120);
+  return `${c.ref}|${words}`;
 }

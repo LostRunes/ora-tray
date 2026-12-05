@@ -28,11 +28,18 @@ const NEGATION = /\b(?:won['’]?t|can['’]?t|cannot|not going to|nahi|nahin|nh
 const REQUEST =
   /^(?:(?:hey|hi|hello|dear|ok|okay|so|and|also|bhai|yaar)(?: [A-Za-z]+)?[,\s]+)?(?:[A-Za-z]+,?\s+(?=can|could|would|will|please|pls|kindly))?(?:(?:can|could|would|will) (?:you|u)(?: please| pls)?|please|pls|plz|kindly|make sure (?:you |to )?|(?:you )?(?:need|have) to|(?:i )?need you to|remember to|don['’]?t forget to)\s+(.+)/i;
 const HI_REQUEST = /\b(?:[a-z]+\s+)?(?:kar|bhej|de|bata|dekh|share kar|send kar|check kar|review kar|confirm kar|book kar)\s*(?:do|dena|dijiye|dijiyega|dena please)\b/i;
-const DEADLINE = /\b(?:by|before|until|till|no later than|eod|end of (?:the )?day|asap|today|tonight|tomorrow|tak|kal|aaj)\b/i;
+// A bare line counts as an instruction only with a real deadline word: "Report by Friday", not "Flight lands tomorrow".
+const DEADLINE = /\b(?:by|before|until|till|no later than|eod|end of (?:the )?day|asap|tak)\b/i;
 const NOT_A_TASK =
   /^(?:i|we|it|this|that|these|those|there|here|thanks|thank|hope|hi|hello|dear|great|good|sorry|regards|best|the meeting|our|my|your|someone|somebody|anyone|anybody|everyone|kisi|koi|lol|haha|ok|okay)\b/i;
 // "Rohit will send it" / "Rohit kal bhej dega": a promise made for someone else. Not the speaker's, and
 // not addressed to me, so the rules skip it (see PARSER_LIMITS.md).
+// "Sure, will send it", "Ok I'll check": a leading acknowledgement is not the subject.
+const FILLER = /^(?:sure|ok|okay|yes|yeah|yep|yup|haan|ha|done|alright|cool|fine|noted|great|definitely|absolutely|of course)\b[,!.\s]+/i;
+// "I'll let you know", "let me know", "I will not be able to": future tense that is not a promise.
+const NOT_A_PROMISE = /^(?:not|never|no longer|know|think|see|guess|explain|say|be honest|be there for you)\b|\bnot (?:be )?able\b|\bunable\b/i;
+// "Please find attached", "please note", "feel free": polite formulas, not requests.
+const NOT_A_REQUEST = /^(?:find|see (?:attached|below|above)|note|let me know|feel free|excuse|ignore|accept|forgive|don['’]?t hesitate|do let me know|reach out)\b/i;
 const THIRD_PERSON = /^(?!(?:I|We|i|we)\b)[A-Z][a-z]+\s+(?:will|['’]ll|is going to|is gonna)\b|\b(?:dega|degi|karega|karegi|bhejega|bhejegi)\b/;
 
 interface Found extends Candidate {
@@ -119,14 +126,16 @@ function counterpartOf(messages: ChatMessage[], index: number, me: string[]): st
   return "";
 }
 
-function promiseIn(sentence: string, msg: ChatMessage, mine: boolean, person: string): Omit<Found, "mine" | "index"> | null {
+function promiseIn(raw: string, msg: ChatMessage, mine: boolean, person: string): Omit<Found, "mine" | "index"> | null {
+  const sentence = raw.replace(FILLER, "");
   if (SARCASM.test(sentence) || THIRD_PERSON.test(sentence)) return null;
+  if (/\?\s*$/.test(sentence)) return null; // "I'll send it tomorrow?" is a question, not a promise
   let body: string | null = null;
   let hinglish = false;
   const en = sentence.match(PROMISE) ?? sentence.match(BARE_WILL);
   if (en) {
     body = en[1];
-    if (HEDGE.test(body) || /^(?:do|do it|do that|see|check)$/i.test(body.trim().replace(/[.!?]+$/, ""))) return null;
+    if (HEDGE.test(body) || NOT_A_PROMISE.test(body) || /^(?:do|do it|do that|see|check)$/i.test(body.trim().replace(/[.!?]+$/, ""))) return null;
   } else if (HI_PROMISE.test(sentence) && !NEGATION.test(withoutMovedDate(sentence))) {
     if (HEDGE.test(sentence)) return null;
     body = sentence.replace(/^(?:haan|ha|ok|okay|sure|theek hai|thik hai|done|pakka)[,!\s]+/i, "").replace(/^(?:main|mai|mein|hum)\s+/i, "");
@@ -144,7 +153,7 @@ function promiseIn(sentence: string, msg: ChatMessage, mine: boolean, person: st
   return {
     kind: "promise",
     ref: msg.ref,
-    quote: sentence,
+    quote: raw,
     title,
     direction: mine ? "i_owe" : "owed_to_me",
     person,
@@ -159,6 +168,7 @@ function requestIn(sentence: string, msg: ChatMessage, mine: boolean, person: st
   let body: string;
   const m = s.match(REQUEST);
   const hi = !m && HI_REQUEST.test(s);
+  if (m && NOT_A_REQUEST.test(m[1])) return null;
   if (m) body = m[1];
   else if (hi) body = s;
   else if (DEADLINE.test(s) && !NOT_A_TASK.test(s) && !NEGATION.test(withoutMovedDate(s)) && !HI_PROMISE.test(s) && /^[A-Za-z]/.test(s) && s.split(/\s+/).length >= 3 && !/\?$/.test(sentence)) body = s;

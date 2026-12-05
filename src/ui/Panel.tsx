@@ -1,7 +1,7 @@
 // The tray panel: open promises sorted by due date, grouped Overdue / Today / Upcoming / No date.
 // Opened by clicking the tray icon; hides itself when it loses focus or on Esc.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, on } from "../api";
 import type { Commitment } from "../types";
 import { group } from "./format";
@@ -30,10 +30,13 @@ export default function Panel() {
     };
   }, [refresh]);
 
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>();
   const flash = (t: string) => {
     setMsg(t);
-    setTimeout(() => setMsg(""), 2500);
+    clearTimeout(flashTimer.current); // a second action restarts the timer instead of cutting it short
+    flashTimer.current = setTimeout(() => setMsg(""), 2500);
   };
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
   const actions: RowActions = {
     toggle: (c) => api.setDone(c.id, true).then(() => flash(`Done: ${c.title}`), (e) => flash(String(e))),
     snooze: (c) => api.snooze(c.id, 60).then(() => flash("I'll remind you in an hour"), (e) => flash(String(e))),

@@ -66,3 +66,21 @@ test("test data: rules stay above the measured precision / recall", async () => 
   assert.ok(r.recall >= 0.95, `recall ${r.recall}`);
   assert.ok(r.precision >= 0.9, `precision ${r.precision}`);
 });
+
+test("ordinary English that is not a promise or request", () => {
+  for (const line of [
+    "Priya: let me know if anything changes",
+    "Priya: I will not be able to make it tomorrow",
+    "Priya: I'll send it tomorrow?",
+    "Priya: Please find attached the invoice",
+    "Priya: Flight lands tomorrow at 6pm",
+  ])
+    assert.deepEqual(one(line), [], line);
+});
+
+test("a leading 'Sure' is not read as someone's name", () => {
+  const f = one("Priya: can you send the deck?\nMe: Sure will send it tonight");
+  assert.equal(f.length, 1);
+  assert.equal(f[0].direction, "i_owe");
+  assert.equal(new Date(f[0].dueAt!).getHours(), 20);
+});

@@ -11,12 +11,14 @@ export default function Capture() {
   const [now, setNow] = useState(Date.now());
   const [state, setState] = useState<"" | "saved" | string>("");
   const input = useRef<HTMLInputElement>(null);
+  const saving = useRef(false); // Enter pressed twice (or held) must save once
   const preview = useMemo(() => (text.trim() ? parseQuickAdd(text, now) : null), [text, now]);
 
   useEffect(() => {
     const open = () => {
       setText("");
       setState("");
+      saving.current = false;
       setNow(Date.now());
       setTimeout(() => input.current?.focus(), 30);
     };
@@ -25,12 +27,18 @@ export default function Capture() {
   }, []);
 
   const save = async () => {
-    if (!preview?.title) return;
+    if (saving.current) return;
+    if (!preview?.title) {
+      setState(text.trim() ? "Add a few words about what you promised" : "Type a promise first");
+      return;
+    }
+    saving.current = true;
     try {
       await api.save(preview);
       setState("saved");
       setTimeout(() => api.hideWindow(), 450);
     } catch (e) {
+      saving.current = false;
       setState(String(e));
     }
   };
@@ -48,7 +56,7 @@ export default function Capture() {
           setState("");
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") save();
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) save();
           if (e.key === "Escape") api.hideWindow();
         }}
       />

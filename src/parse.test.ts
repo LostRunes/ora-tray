@@ -73,3 +73,24 @@ test("reminder is at the due time, never in the past", () => {
   assert.equal(q.remindAt, q.dueAt);
   assert.equal(q.person, "Priya");
 });
+
+test("review fixes: 'at 5:30', 'by 5', calendar dates, lowercase sat/sun, past 'today'", () => {
+  assert.equal(ymdh(at("call Priya at 5:30")), "12/3 17:30");
+  assert.equal(ymdh(at("standup 09:30 tomorrow")), "12/4 9:30");
+  assert.equal(ymdh(at("subah 5:30 gym")), "12/4 5:30");
+  assert.equal(ymdh(at("send it by 5")), "12/3 17:00");
+  assert.equal(at("invite by 5 people"), null);
+  assert.equal(ymdh(at("Book tickets for Dec 12 at 5pm")), "12/12 17:00");
+  assert.equal(ymdh(at("Pay rent on 1 Jan")), "1/1 9:00");
+  assert.equal(ymdh(at("submit by the 15th")), "12/15 9:00");
+  assert.equal(ymdh(at("renew it by the 2nd")), "1/2 9:00");
+  assert.equal(parseWhen("Book tickets for Dec 12 at 5pm", NOW).rest, "Book tickets for");
+  assert.equal(at("we sat down and talked"), null);
+  assert.equal(at("the sun was out"), null);
+  assert.equal(ymdh(at("by sat")), "12/5 9:00");
+  assert.equal(ymdh(at("Sat")), "12/5 9:00");
+  const evening = new Date(2026, 11, 3, 19, 0).getTime();
+  assert.equal(ymdh(at("finish it today", evening)), "12/3 20:00");
+  const fridayNight = new Date(2026, 11, 4, 20, 0).getTime();
+  assert.equal(ymdh(at("end of week", fridayNight)), "12/11 17:00");
+});
