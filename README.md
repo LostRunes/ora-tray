@@ -209,4 +209,4 @@ real relay folder, pairing including wrong codes).
 ## Credits
 
 Tauri, rusqlite + SQLCipher, RustCrypto (`chacha20poly1305`, `hkdf`, `hmac`, `sha2`), `x25519-dalek`, `keyring`,
-`tauri-winrt-notification`, `notify-rust`, React, Vite. Development was assisted by Claude (Anthropic).
+`tauri-winrt-notification`, `notify-rust`, React, Vite.
