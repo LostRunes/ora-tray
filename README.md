@@ -242,6 +242,7 @@ owns** (browser, renderer, utility, crashpad). Numbers are medians.
 |---|---|---|---|---|
 | Idle, panel closed, empty | **110 MB** | 345 MB | **0.0 %** | 7 |
 | Idle, panel closed, 100 promises (`--seed-demo=100`) | **129 MB** | 375 MB | **0.0 %** | 7 |
+| Idle, panel closed, real profile with Telegram signed in (listener connected) | **123 MB** | 378 MB | **0.0 %** | 7 |
 | Same build before the WebView2 flags below | 187 MB | 442 MB | 0.0 % | 8 |
 
 - **Private memory** is what only this app uses; it is the number to compare with the 200 MB budget.
