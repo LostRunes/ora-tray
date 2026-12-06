@@ -8,6 +8,8 @@
 #   * private bytes (memory only this app uses; the fairer number)
 #   * CPU % of the whole machine (from TotalProcessorTime deltas, all cores = 100%)
 # and prints min / median / max. Raw samples go to measurements\<label>.csv.
+# Syncthing is NOT counted even when Ora started it (it is a separate program that carries the relay
+# folder); its own memory is printed on a separate line at the end.
 
 param(
   [string]$Label = "idle",
@@ -28,7 +30,7 @@ function Get-Tree([int]$rootId) {
   while ($added) {
     $added = $false
     foreach ($p in $all) {
-      if ($ids.Contains([int]$p.ParentProcessId) -and -not $ids.Contains([int]$p.ProcessId)) {
+      if ($ids.Contains([int]$p.ParentProcessId) -and -not $ids.Contains([int]$p.ProcessId) -and $p.Name -notlike "syncthing*") {
         $ids.Add([int]$p.ProcessId); $added = $true
       }
     }
@@ -83,3 +85,8 @@ Write-Host ("Private MB     : " + (Stat ($samples | ForEach-Object privateMB)))
 Write-Host ("CPU % (machine): " + (Stat ($samples | ForEach-Object cpuPct)))
 Write-Host ("Processes      : " + (Stat ($samples | ForEach-Object processes)))
 Write-Host "Samples: $csv"
+$st = Get-Process -Name syncthing -ErrorAction SilentlyContinue
+if ($st) {
+  $stMB = [math]::Round((($st | Measure-Object PrivateMemorySize64 -Sum).Sum) / 1MB, 1)
+  Write-Host "Not counted above: Syncthing ($($st.Count) processes) uses $stMB MB private memory of its own."
+}

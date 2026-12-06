@@ -80,7 +80,11 @@ devices, and reminds you before they are due.
   Dropbox, Syncthing, or a USB stick**. So it works between laptops on different networks; the sync service
   only ever carries ciphertext.
 - **Recommended: Syncthing** (free, open source, laptop to laptop, no cloud storage needed, works across
-  networks). `Ora-sync-setup.cmd` installs and configures it on Windows in one step per laptop.
+  networks), because most people's OneDrive is full. **Built into Ora:** Settings → *Install and set up
+  Syncthing* installs it (winget, no admin), starts it, creates `C:\OraRelay` and makes it the relay; then the
+  other computer pastes this one's ID and this one clicks **Accept**. Ora drives Syncthing through its local
+  API (127.0.0.1) only. `Ora-sync-setup.cmd` does the same from a script. Syncthing's own memory (~120 MB) is
+  separate from Ora's.
 - **Pairing:** device A shows a code (`ORA1-<public key>-<6 digits>`); you type it on device B. Both derive a
   one-time key (X25519 + HKDF, salted with the digits), both screens show **six safety words**, you confirm they
   match, and A sends the shared sync key encrypted with the one-time key. The code itself never goes into the
@@ -194,6 +198,9 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 - **Why it is low:** no window is open by default; the main window is destroyed on close; panel and capture
   share one renderer and skip the GPU (that removed a ~70 MB GPU process); the Rust side sleeps.
 - The Telegram connection, flag font and calendar together cost about 13 MB at most.
+- **Syncthing is separate and not counted** (it only runs if the user picks it as the relay): about 119 MB
+  private of its own. The measurement script leaves it out of Ora's total and prints it on its own line.
+- **Both relay options stay:** with room in OneDrive, Settings → *Use my OneDrive* is one click; without, Syncthing.
 - **No AI model runs on the laptop.** The extractor is rules; the optional AI runs at Groq only when the user
   chooses it on the Import screen. (A local model would cost far more; see future scope.)
 
@@ -218,7 +225,7 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 
 - `npm test`: **32 TypeScript tests**: date parser, extractor, importers, inbox context, phone numbers,
   calendar grid, and an end-to-end score threshold.
-- `cargo test`: **34 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
+- `cargo test`: **36 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
   pairing (including wrong codes), inbox queue, database migration, Gmail quote reading, Telegram session
   storage, and a live check that Ora reaches Telegram's servers (`--ignored`).
 - `npm run eval`: the extractor score above.

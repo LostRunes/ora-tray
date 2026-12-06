@@ -81,6 +81,21 @@ export interface Connections {
   telegramAccount: { configured: boolean; builtIn: boolean; connected: boolean; account: string; since: number | null; error: string };
 }
 
+export interface SyncthingDevice {
+  id: string;
+  name: string;
+  connected: boolean;
+}
+/** Syncthing carrying the relay folder laptop to laptop (no cloud storage). */
+export interface SyncthingStatus {
+  installed: boolean;
+  running: boolean;
+  myId: string;
+  folder: string;
+  devices: SyncthingDevice[];
+  pending: SyncthingDevice[];
+}
+
 export interface TgSignIn {
   account: string | null;
   needsPassword: boolean;

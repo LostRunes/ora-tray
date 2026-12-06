@@ -2,7 +2,7 @@
 // In a plain browser (npm run dev) a small in-memory mock stands in, so the UI can be
 // developed and screenshotted without the desktop shell.
 
-import type { Commitment, CommitmentInput, Connections, ImportFile, InboxItem, Info, PairStatus, Person, SyncReport, TgSignIn } from "./types";
+import type { Commitment, CommitmentInput, Connections, ImportFile, InboxItem, Info, PairStatus, Person, SyncReport, SyncthingStatus, TgSignIn } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -44,6 +44,11 @@ export const api = {
   openMain: (view?: string) => call<void>("open_main", { view }),
   openCapture: () => call<void>("open_capture"),
   captureResize: (tall: boolean) => call<void>("capture_resize", { tall }),
+  syncthingStatus: () => call<SyncthingStatus>("syncthing_status"),
+  syncthingSetup: () => call<string>("syncthing_setup"),
+  syncthingAdd: (id: string, name: string) => call<void>("syncthing_add", { id, name }),
+  onedriveRelay: () => call<string | null>("onedrive_relay"),
+  useOnedriveRelay: () => call<string>("use_onedrive_relay"),
   connections: () => call<Connections>("connections"),
   googleSignIn: () => call<string>("google_sign_in"),
   googleCancel: () => call<void>("google_cancel"),
@@ -181,6 +186,10 @@ function mock(cmd: string, a: Record<string, any>): unknown {
       return;
     case "tgu_cancel":
       return;
+    case "onedrive_relay":
+      return "C:\\Users\\you\\OneDrive\\OraRelay";
+    case "syncthing_status":
+      return { installed: false, running: false, myId: "", folder: "", devices: [], pending: [] } satisfies SyncthingStatus;
     case "inbox_list":
       return mockInbox;
     case "inbox_dismiss": {

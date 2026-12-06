@@ -80,7 +80,19 @@ cloud storage, and works across different networks (it uses public relays when i
 which only ever carry encrypted data; Ora's files are encrypted again on top). Ora's files are tiny (about 1 KB
 per change).
 
-`Ora-sync-setup.cmd` (in the repo root) sets it up on Windows:
+**Both work.** With room in OneDrive (or Google Drive, Dropbox), just point the relay folder there: Settings → Relay
+folder → **Use my OneDrive** (one click, `<OneDrive>\OraRelay`) or any folder. With no cloud space, use Syncthing:
+
+**In the app (easiest):** Settings → Your devices → **No cloud storage? Use Syncthing** → *Install and set up
+Syncthing*. Ora installs it (Windows, through winget, no admin rights; on macOS/Linux it tells you the one
+command), starts it hidden, creates the shared folder `C:\OraRelay` (`~/OraRelay` elsewhere) and makes it the
+relay folder. It then shows this computer's Syncthing ID with a Copy button. On the other computer do the same
+and paste the first computer's ID into *Connect*; the first computer then shows "**… wants to connect** —
+Accept". After that, pair the two Ora apps as usual. Ora talks to Syncthing only through its local API on
+127.0.0.1, and starts it whenever Ora starts. Syncthing is a separate program and uses its own memory (about
+120 MB across its two processes here), not counted in Ora's numbers below.
+
+**Or with a script:** `Ora-sync-setup.cmd` (in the repo root) does the same from a terminal:
 
 1. **Laptop 1:** double-click `Ora-sync-setup.cmd`. It installs Syncthing with winget if needed, starts it in the
    background and at every sign-in, creates and shares `C:\OraRelay`, and shows this laptop's Syncthing ID
@@ -265,6 +277,8 @@ owns** (browser, renderer, utility, crashpad). Numbers are medians.
 | Idle, panel closed, real profile with Telegram signed in (listener connected) | **123 MB** | 378 MB | **0.0 %** | 7 |
 | Same build before the WebView2 flags below | 187 MB | 442 MB | 0.0 % | 8 |
 
+- **Syncthing is not counted**, even when Ora starts it: it is a separate program that carries the relay folder
+  (only if the user picks it). The script prints it on its own line; measured here: about **119 MB** private, 2 processes.
 - **Private memory** is what only this app uses; it is the number to compare with the 200 MB budget.
   **Working set** also counts pages shared with every other WebView2/Edge process on the machine, so it
   over-states the cost (it is shown for honesty, not hidden).
@@ -309,7 +323,7 @@ on it. On real chats they will do worse. The AI row is the more honest guess of 
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
 Tests: `npm test` (32 TypeScript tests: parser, extractor, importers, including an end-to-end score
-threshold) and `cargo test` (34 Rust tests: encryption, every merge rule, clock skew, sync through a
+threshold) and `cargo test` (36 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
 ## Gaps, honestly

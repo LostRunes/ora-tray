@@ -1,3 +1,4 @@
+import SyncthingCard from "./SyncthingCard";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Info, PairStatus } from "../types";
@@ -7,6 +8,10 @@ import { hasSampleData, loadSampleData, removeSampleData } from "../sample";
 export default function SettingsView({ notify }: { notify: (t: string) => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [relay, setRelay] = useState("");
+  const [onedrive, setOnedrive] = useState<string | null>(null);
+  useEffect(() => {
+    api.onedriveRelay().then(setOnedrive, () => setOnedrive(null));
+  }, []);
   const [aiKey, setAiKey] = useState("");
   const [armed, setArmed] = useState(false);
   const load = useCallback(async () => {
@@ -57,6 +62,7 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
         ciphertext: it can be a USB stick, a NAS, or a Syncthing / OneDrive folder. Conflicts merge per field by a hybrid
         logical clock; a delete always wins. Details in DESIGN.md.
       </p>
+      <SyncthingCard notify={notify} onChanged={load} />
       <Pairing notify={notify} onPaired={load} />
       <div className="setting">
         <div>
@@ -81,7 +87,29 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
       <div className="setting">
         <div className="grow">
           <b>Relay folder</b>
-          <small>All your devices must point at the same folder. Default: next to Ora's data.</small>
+          <small>
+            All your devices must point at the same folder. Any folder that a sync service keeps the same on your computers
+            works: OneDrive, Google Drive, Dropbox, a USB stick. If your cloud storage is full, use Syncthing above.
+          </small>
+          {onedrive && relay !== onedrive && (
+            <div className="inline">
+              <button
+                className="ghost sm"
+                onClick={async () => {
+                  try {
+                    const dir = await api.useOnedriveRelay();
+                    setRelay(dir);
+                    notify(`Relay folder: ${dir}. Use the same on your other computer.`);
+                    load();
+                  } catch (e) {
+                    notify(String(e));
+                  }
+                }}
+              >
+                Use my OneDrive ({onedrive})
+              </button>
+            </div>
+          )}
           <div className="inline">
             <input value={relay} placeholder={info.relayDir} onChange={(e) => setRelay(e.target.value)} />
             <button

@@ -234,6 +234,13 @@ mark { background: color-mix(in srgb, var(--accent2) 35%, transparent); color: i
 .phone-menu ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
 .phone-menu li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
 .phone-menu li:hover, .phone-menu li.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.syncthing .st-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.st-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.st-id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; user-select: all; word-break: break-all; }
+.st-pending { border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; justify-content: space-between; }
+.st-name { max-width: 160px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.on { background: var(--ok); }
 button.link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; box-shadow: none; }
 button.link:disabled { opacity: .5; cursor: default; }
 .conn-more { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13.5px; }

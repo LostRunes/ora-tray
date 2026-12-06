@@ -16,6 +16,7 @@ mod google;
 mod keychain;
 mod notify;
 mod sync;
+mod syncthing;
 mod telegram;
 mod tguser;
 
@@ -303,6 +304,55 @@ fn set_setting(app: AppHandle, state: State<AppState>, key: String, value: Strin
 fn set_autostart(app: AppHandle, on: bool) -> R<()> {
     let al = app.autolaunch();
     if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------- commands: Syncthing (relay without cloud storage)
+
+#[tauri::command]
+async fn syncthing_status() -> syncthing::Status {
+    tauri::async_runtime::spawn_blocking(syncthing::status).await.unwrap_or_default()
+}
+
+/// Installs (Windows) and starts Syncthing, creates the shared folder and makes it Ora's relay.
+#[tauri::command]
+async fn syncthing_setup(app: AppHandle) -> R<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (api, folder) = syncthing::setup()?;
+        let st = app.state::<AppState>();
+        {
+            let db = st.db.lock().unwrap();
+            db.set_setting("relay_dir", &folder.display().to_string())?;
+            db.set_setting("syncthing", "1")?;
+        }
+        wake(&app);
+        api.my_id()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// `<OneDrive>\OraRelay` when OneDrive is set up on this computer, for a one-click relay choice.
+#[tauri::command]
+fn onedrive_relay() -> Option<String> {
+    let base = std::env::var_os("OneDrive").or_else(|| std::env::var_os("OneDriveConsumer"))?;
+    let base = PathBuf::from(base);
+    base.is_dir().then(|| base.join("OraRelay").display().to_string())
+}
+
+/// Uses `<OneDrive>\OraRelay` as the relay folder (creates it).
+#[tauri::command]
+fn use_onedrive_relay(app: AppHandle, state: State<AppState>) -> R<String> {
+    let dir = onedrive_relay().ok_or("OneDrive isn't set up on this computer")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {dir}: {e}"))?;
+    state.db.lock().unwrap().set_setting("relay_dir", &dir)?;
+    wake(&app);
+    Ok(dir)
+}
+
+/// Connects to the other computer by its Syncthing ID (or accepts its request).
+#[tauri::command]
+async fn syncthing_add(id: String, name: String) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || syncthing::add(&id, &name)).await.map_err(|e| e.to_string())?
 }
 
 // ---------------------------------------------------------------- commands: sync + pairing
@@ -866,6 +916,10 @@ pub fn run() {
             }
             spawn_scheduler(app.handle().clone(), rx);
             connect::start(app.handle());
+            // Syncthing carries the relay folder: make sure it runs whenever Ora does
+            if app.state::<AppState>().db.lock().unwrap().get_setting("syncthing").ok().flatten().as_deref() == Some("1") {
+                std::thread::spawn(syncthing::start_if_installed);
+            }
             // Started at login (autostart passes --hidden): tray only, no window, as the brief asks.
             // Started by the user (Start menu, desktop icon): show the main window, so it visibly opens.
             if !std::env::args().any(|a| a == "--hidden") && seed.is_none() && remind_in.is_none() {
@@ -928,6 +982,11 @@ pub fn run() {
             hide_window,
             open_main,
             open_capture,
+            syncthing_status,
+            syncthing_setup,
+            syncthing_add,
+            onedrive_relay,
+            use_onedrive_relay,
             capture_resize,
             connect::connections,
             connect::google_sign_in,
