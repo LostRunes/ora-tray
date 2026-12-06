@@ -5,6 +5,21 @@ The README is the user guide, [DESIGN.md](../DESIGN.md) is the security design, 
 [PARSER_LIMITS.md](PARSER_LIMITS.md) lists every known parser mistake. This file ties them together for a
 walkthrough.
 
+**Repository:** https://github.com/LostRunes/ora-tray
+
+### Submission checklist
+
+| Asked for | Where it is |
+|---|---|
+| Git repository with a README | [README.md](../README.md) in the repository root |
+| How to build and run | README → *Build and run* (Node, Rust, Perl; `npm install`, `npm run desktop`, `npm run desktop:build`) |
+| Architecture in one diagram | README → *Architecture* (one diagram of the webview, the Rust core, the database, the keychain and the relay folder); also §2 below |
+| Sync and encryption design | README → *Encryption and sync*, and [DESIGN.md](../DESIGN.md) (threat model, keys, pairing protocol, merge rules); §3 and §7 below |
+| What is unfinished or broken | README → *Gaps, honestly*; §10 below; parser mistakes in [PARSER_LIMITS.md](PARSER_LIMITS.md) |
+| Installers or build steps for both platforms | README → *Installers*: Windows `.exe` and `.msi` built and tested here; Linux `.deb` / `.AppImage` and macOS `.dmg` built by GitHub Actions (all green), plus the build steps for each OS |
+| Screen recording, 5 minutes or less | Sent separately |
+| Own test chat and emails, 40+ messages, with Hinglish | `testdata/`: a 43-line WhatsApp group chat export (English and Hinglish) and 9 `.eml` emails (one in Hinglish), 46 messages as the extractor reads them, with 24 hand-labelled promises in `testdata/expected.json`; scored in §5 |
+
 Contents:
 1. [What Ora Tray is](#1-what-ora-tray-is)
 2. [Architecture at a glance](#2-architecture-at-a-glance)
@@ -70,6 +85,7 @@ devices, and reminds you before they are due.
 | **Encrypted storage** | SQLCipher (AES-256) database; the key is random and lives only in the OS keychain. | If the keychain is unavailable, Ora refuses to start rather than write a key file. |
 | **Sync and pairing** | See below. | No cloud database, no Ora server. |
 | **Search and "Ask Ora"** | Full-text search and simple questions ("what do I owe Yash?") over your own data, on device. | Useful without any AI. |
+| **How to use guide** | A plain-language guide inside the app (sidebar, or tray menu → *How to use Ora*); a banner on Today points new users to it. Buttons in it jump to the screen being described. | Most users are not technical; the app has to explain itself. |
 | **Themes, pixel icons** | Several themes, a "Reverse Lotus" design, pixel-style icons; the tray icon stays smooth. | It is used every day, so it should feel good. |
 
 ### Sync and pairing: how two laptops share promises without a server
@@ -92,9 +108,14 @@ devices, and reminds you before they are due.
 - **Conflicts:** each promise has three field groups (content, status, reminder), each with its own clock.
   Merging is last-writer-wins *per group*, so "marked done on laptop A" and "typo fixed on laptop B" both
   survive. Deletes always win.
-- **Tested:** two profiles on one laptop through a shared folder, plus automated sync tests through a real
-  folder. **Not yet tested:** two physical laptops through OneDrive (it should behave the same, since OneDrive
-  just copies files).
+- **Two relay options in Settings:** *Use my OneDrive* (one click, when there is space) or Syncthing (when
+  there isn't). The relay folder box saves on Enter or when you leave it, and shows the folder *in use*; the
+  pairing screens show it too, so two devices on different folders are easy to spot. Two profiles on one
+  laptop share the same default folder and pair with no setup.
+- **Tested:** pairing and sync by hand between two profiles on one laptop through the OneDrive folder
+  (7 Dec 2026), plus automated sync and pairing tests through a real folder, and Syncthing's setup against the
+  real Syncthing. **Not yet tested:** two physical laptops (it should behave the same, since OneDrive and
+  Syncthing just copy files).
 
 ## 4. Finding promises: the algorithm
 
@@ -225,7 +246,7 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 
 - `npm test`: **33 TypeScript tests**: date parser, extractor, importers, inbox context, phone numbers,
   calendar grid, and an end-to-end score threshold.
-- `cargo test`: **36 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
+- `cargo test`: **37 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
   pairing (including wrong codes), inbox queue, database migration, Gmail quote reading, Telegram session
   storage, and a live check that Ora reaches Telegram's servers (`--ignored`).
 - `npm run eval`: the extractor score above.
@@ -252,7 +273,7 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 - Live messages always use the rules, never the AI.
 - Telegram reads one-to-one chats only, from sign-in on.
 - Linux and macOS installers are built in CI but not tested by hand; installers are unsigned.
-- Sync across two physical laptops has not been tested by hand.
+- Sync between two physical laptops has not been tested by hand (two profiles on one laptop have).
 - Google sign-in shows the unverified-app warning; capped at 100 users.
 
 ## 11. Future scope

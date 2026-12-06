@@ -325,11 +325,13 @@ on it. On real chats they will do worse. The AI row is the more honest guess of 
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
 Tests: `npm test` (33 TypeScript tests: parser, extractor, importers, including an end-to-end score
-threshold) and `cargo test` (36 Rust tests: encryption, every merge rule, clock skew, sync through a
+threshold) and `cargo test` (37 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
 ## Gaps, honestly
 
+- **Sync between two physical laptops was not tested by hand.** Pairing and sync were tested between two
+  profiles on one laptop through a OneDrive folder, and by automated tests through a real folder.
 - **Sync transport is a folder.** No LAN discovery or hosted relay; the blob format would not change for either.
 - **No key rotation and no way to remove a paired device.** A device keeps the group key once paired.
 - **The relay is never compacted**; blobs accumulate. Fine for months of personal use, not forever.
