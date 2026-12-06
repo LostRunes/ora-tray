@@ -39,6 +39,7 @@ Other things it does: live **Gmail** and **Telegram** (sign in with your phone n
 full-text search, a People view with "delete everything about this person"
 (synced as deletions), "delete everything" (wipes the database and VACUUMs), start at login, and an
 optional AI extractor (Groq).
+For people new to it there is a plain-language **How to use** guide inside the app (sidebar, or tray menu → *How to use Ora*; a banner on Today points to it until dismissed): `src/ui/HelpView.tsx`.
 
 ## Build and run
 

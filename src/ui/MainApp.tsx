@@ -11,13 +11,14 @@ import { parseQuickAdd, reminderFor, startOfDay } from "../parse";
 import type { Commitment, Person, Source, SyncReport } from "../types";
 import { fullDate, when } from "./format";
 import ConnectionsView from "./ConnectionsView";
+import HelpView from "./HelpView";
 import FoundInbox from "./Inbox";
 import ImportView from "./ImportView";
 import { PixelIcon } from "./PixelIcon";
 import { Editor } from "./Row";
 import SettingsView from "./SettingsView";
 
-export type View = "today" | "all" | "people" | "ask" | "connections" | "import" | "settings";
+export type View = "today" | "all" | "people" | "ask" | "connections" | "import" | "settings" | "help";
 
 const DAY = 86_400_000;
 
@@ -56,6 +57,7 @@ export default function MainApp({ initial }: { initial: View }) {
   const [toast, setToast] = useState<{ text: string; item?: Commitment } | null>(null);
   const [syncState, setSyncState] = useState("");
   const [meNames, setMeNames] = useState<string[]>([]);
+  const [newHere, setNewHere] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [google, setGoogle] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -72,7 +74,11 @@ export default function MainApp({ initial }: { initial: View }) {
 
   useEffect(() => {
     refresh();
-    api.info().then((i) => setMeNames((Object.fromEntries(i.settings).me_names ?? "").split("\n").filter(Boolean)));
+    api.info().then((i) => {
+      const s = Object.fromEntries(i.settings);
+      setMeNames((s.me_names ?? "").split("\n").filter(Boolean));
+      setNewHere(s.guide_seen !== "1");
+    });
     const offs = [
       on("data-changed", refresh),
       on<Commitment>("reminder-due", (c) => setToast({ text: c.title, item: c })),
@@ -172,6 +178,7 @@ export default function MainApp({ initial }: { initial: View }) {
               ["connections", "Connections", ""],
               ["import", "Import", ""],
               ["settings", "Settings", ""],
+              ["help", "How to use", ""],
             ] as [View, string, number | ""][]
           ).map(([v, label, n]) => (
             <button
@@ -213,7 +220,12 @@ export default function MainApp({ initial }: { initial: View }) {
             <List items={results} now={now} actions={actions} q={query} empty="No matches. Search looks at titles, notes and people." />
           </section>
         ) : view === "today" ? (
-          <Today items={items} now={now} counts={counts} actions={actions} quickRef={quickRef} notify={notify} />
+          <Today
+            items={items} now={now} counts={counts} actions={actions} quickRef={quickRef} notify={notify}
+            newHere={newHere}
+            dismissGuide={() => { setNewHere(false); api.setSetting("guide_seen", "1").catch(() => {}); }}
+            openGuide={() => setView("help")}
+          />
         ) : view === "all" ? (
           <AllView items={items} now={now} actions={actions} />
         ) : view === "people" ? (
@@ -222,6 +234,8 @@ export default function MainApp({ initial }: { initial: View }) {
           <AskView items={items} now={now} actions={actions} />
         ) : view === "connections" ? (
           <ConnectionsView notify={notify} onImport={() => setView("import")} />
+        ) : view === "help" ? (
+          <HelpView go={setView} />
         ) : view === "import" ? (
           <ImportView notify={notify} meNames={meNames} />
         ) : (
@@ -310,10 +324,11 @@ function MainRow({ c, now, actions, q }: { c: Commitment; now: number; actions: 
 // ------------------------------------------------------------------ today
 
 function Today({
-  items, now, counts, actions, quickRef, notify,
+  items, now, counts, actions, quickRef, notify, newHere, dismissGuide, openGuide,
 }: {
   items: Commitment[]; now: number; counts: Record<string, number>; actions: RowActions;
   quickRef: React.RefObject<HTMLInputElement>; notify: (t: string) => void;
+  newHere: boolean; dismissGuide: () => void; openGuide: () => void;
 }) {
   const [text, setText] = useState("");
   const saving = useRef(false);
@@ -345,6 +360,18 @@ function Today({
   return (
     <section>
       <h1>Good {hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}</h1>
+      {newHere && (
+        <div className="welcome">
+          <div className="grow">
+            <b>New to Ora?</b>
+            <small>A 2-minute guide: what Ora does, how to add promises, reminders, and using it on your other computers.</small>
+          </div>
+          <button onClick={() => { dismissGuide(); openGuide(); }}>Read the guide</button>
+          <button className="ghost sm" title="Hide" onClick={dismissGuide}>
+            <PixelIcon name="close" scale={1.5} />
+          </button>
+        </div>
+      )}
       <div className="stats">
         <Stat n={counts.overdue} label="Overdue" tone="late" />
         <Stat n={counts.today} label="Due today" tone="soon" />
@@ -394,7 +421,7 @@ function Today({
       <Group title="Waiting on others" items={waiting} now={now} actions={actions} />
       <Group title="Later" items={later} now={now} actions={actions} />
       {!open.length && (
-        <p className="empty">You're all caught up. Add a promise above, import a chat, or load sample data in Settings.</p>
+        <p className="empty">You're all caught up. Add a promise above, import a chat, or load sample data in Settings. New here? See How to use.</p>
       )}
     </section>
   );

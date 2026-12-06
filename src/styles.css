@@ -297,3 +297,23 @@ button.link:disabled { opacity: .5; cursor: default; }
 :root[data-theme="lotus-reverse"] .brand small { color: #66785a; }
 :root[data-theme="lotus-reverse"] .side-foot .muted { color: #66785a; }
 :root[data-theme="lotus-reverse"] .count { background: #105666; color: #F7F4D5; }
+
+/* ---------------- How to use (guide) */
+.guide { max-width: 760px; }
+.guide .lead { font-size: 15px; line-height: 1.55; margin: -4px 0 14px; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.guide-part { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px 16px; margin: 12px 0; scroll-margin-top: 12px; }
+.guide-part h2 { margin-top: 2px; }
+.guide-part h4 { margin: 14px 0 4px; font-size: 13.5px; }
+.guide-part p, .guide-part li, .guide-part dd { line-height: 1.6; }
+.guide-part ul, .guide-part ol { padding-left: 20px; margin: 6px 0 10px; }
+.guide-part li { margin: 4px 0; }
+.guide-part li > button.ghost.sm, .guide-part p > button.ghost.sm { margin-left: 4px; padding: 1px 8px; vertical-align: 1px; }
+.guide-part dt { font-weight: 600; margin-top: 10px; }
+.guide-part dd { margin: 2px 0 0; color: var(--muted); }
+.guide-examples { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; margin: 8px 0 4px; }
+.guide-examples span { color: var(--muted); font-size: 13px; }
+.guide-keys td { padding: 5px 14px 5px 0; }
+.guide kbd { opacity: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.welcome { display: flex; align-items: center; gap: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: var(--radius); padding: 12px 14px; margin: -4px 0 16px; }
+.welcome small { display: block; color: var(--muted); margin-top: 2px; }

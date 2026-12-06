@@ -680,6 +680,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "capture", "Quick capture…   Ctrl+Shift+Space", true, None::<&str>)?,
             &MenuItem::with_id(app, "import", "Import chat or emails…", true, None::<&str>)?,
             &MenuItem::with_id(app, "open", "Open Ora", true, None::<&str>)?,
+            &MenuItem::with_id(app, "help", "How to use Ora", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "sync", "Sync now", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
@@ -699,6 +700,7 @@ fn build_tray(app: &AppHandle, profile: &str) -> tauri::Result<()> {
             "capture" => show_capture(app),
             "import" => show_main(app, Some("import")),
             "open" => show_main(app, None),
+            "help" => show_main(app, Some("help")),
             "sync" => {
                 let app = app.clone();
                 std::thread::spawn(move || {
