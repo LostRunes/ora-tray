@@ -93,3 +93,18 @@ test("tester findings: doubt, travel, 'tension mat le', 'Yes, will do', 'make su
   assert.equal(one("Me: Sure Yash, will send it tomorrow")[0]?.direction, "i_owe");
   assert.equal(one("Yash: Make sure you send it by Monday")[0]?.title, "Send it");
 });
+
+test("chat typos: 'I m', 'Im', 'going set' without 'to'", () => {
+  const f = one("Yogisha: I m going set the meeting on 8 december 5pm");
+  assert.equal(f.length, 1);
+  assert.equal(f[0].title, "Set the meeting");
+  assert.equal(f[0].direction, "owed_to_me");
+  assert.equal(f[0].person, "Yogisha");
+  assert.equal(new Date(f[0].dueAt!).getDate(), 8);
+  assert.equal(new Date(f[0].dueAt!).getHours(), 17);
+  assert.equal(one("Me: Im gonna send the invoice tomorrow").length, 1);
+  assert.equal(one("Me: i m going to call the bank friday").length, 1);
+  // still not promises
+  for (const t of ["Me: I m going home on Friday", "Me: Im going out tonight", "Me: I m going Delhi on Friday", "Me: I'm going through the notes"])
+    assert.equal(one(t).length, 0, t);
+});

@@ -8,7 +8,7 @@ import { firstName, isMe } from "./types";
 
 // "I'll send…", "I will…", "let me…", "I'm going to…", "will send…" (subject dropped, chat style)
 const PROMISE =
-  /(?:^|[\s,(])(?:i['’]?ll|i will|we['’]ll|we will|i can|let me|i['’]?m going to|i am going to|i['’]?m gonna|i shall|i promise to|i commit to)\s+(.+)/i;
+  /(?:^|[\s,(])(?:i['’]?ll|i will|we['’]ll|we will|i can|let me|i(?:['’]|\s)?m going to|i am going to|i(?:['’]|\s)?m gonna|(?:i(?:['’]|\s)?m|i am) going(?=\s+(?!to\b|home\b|out\b|back\b|there\b|away\b|for\b|with\b|on\b|in\b|at\b|through\b|crazy\b|mad\b|well\b|good\b|fine\b|great\b|now\b|ahead\b|down\b|up\b|over\b|off\b|along\b|abroad\b|shopping\b|insane\b)[a-z])|i shall|i promise to|i commit to)\s+(.+)/i;
 const BARE_WILL = /^(?:will|shall|gonna)\s+(?!you\b|u\b|it\b|that\b|this\b|they\b|he\b|she\b|we\b)(.+)/i;
 
 // Hinglish first-person future: "bhej dunga", "kar dungi", "dekh lunga", "karunga", "bhejungi", "share kar denge"
@@ -154,7 +154,7 @@ function promiseIn(raw: string, msg: ChatMessage, mine: boolean, person: string)
   if (/\?\s*$/.test(sentence)) return null; // "I'll send it tomorrow?" is a question, not a promise
   if (DOUBT.test(sentence)) return null;
   // "I'm going to Delhi on Friday" is travel, not a promise: "going to" needs a verb after it
-  if (/\b(?:[Ii]['’]?m|[Ii] am)\s+(?:going to|gonna)\s+[A-Z]/.test(sentence)) return null;
+  if (/\b(?:[Ii](?:['’]|\s)?m|[Ii] am)\s+(?:going(?: to)?|gonna)\s+[A-Z]/.test(sentence)) return null;
   let body: string | null = null;
   let hinglish = false;
   const en = sentence.match(PROMISE) ?? sentence.match(BARE_WILL);
