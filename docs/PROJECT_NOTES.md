@@ -215,6 +215,10 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 | **Idle, real profile, Telegram signed in and listening** | **123 MB** | 378 MB | **0.0 %** |
 | Before the WebView2 tuning | 187 MB | 442 MB | 0.0 % |
 
+![Task Manager: Ora Tray at 0% CPU and 139.1 MB](images/task-manager.png)
+
+Windows Task Manager on the development laptop, 7 Dec 2026, Ora running in the tray with Telegram signed in: **Ora Tray (8 processes) 0% CPU, 139.1 MB memory**, next to Telegram Desktop itself (82.4 MB). Task Manager's figure is a little higher than the private memory in the table because it counts memory differently, and it may include Ora's main window; it is the number a user sees, and it is well under the 200 MB budget.
+
 - **Private memory** is the fair number (budget: 200 MB). Working set also counts pages shared with Edge.
 - **Why it is low:** no window is open by default; the main window is destroyed on close; panel and capture
   share one renderer and skip the GPU (that removed a ~70 MB GPU process); the Rust side sleeps.

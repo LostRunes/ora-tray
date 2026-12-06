@@ -279,6 +279,10 @@ owns** (browser, renderer, utility, crashpad). Numbers are medians.
 | Idle, panel closed, real profile with Telegram signed in (listener connected) | **123 MB** | 378 MB | **0.0 %** | 7 |
 | Same build before the WebView2 flags below | 187 MB | 442 MB | 0.0 % | 8 |
 
+![Task Manager: Ora Tray at 0% CPU and 139.1 MB](docs/images/task-manager.png)
+
+Windows Task Manager on the development laptop, 7 Dec 2026, Ora running in the tray with Telegram signed in: **Ora Tray (8 processes) 0% CPU, 139.1 MB memory**, next to Telegram Desktop itself (82.4 MB). Task Manager's figure is a little higher than the private memory in the table because it counts memory differently, and it may include Ora's main window; it is the number a user sees, and it is well under the 200 MB budget.
+
 - **Syncthing is not counted**, even when Ora starts it: it is a separate program that carries the relay folder
   (only if the user picks it). The script prints it on its own line; measured here: about **119 MB** private, 2 processes.
 - **Private memory** is what only this app uses; it is the number to compare with the 200 MB budget.
