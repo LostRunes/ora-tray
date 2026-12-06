@@ -221,10 +221,16 @@ Each app needs one OAuth client; users don't each make one.
    `npx tauri build` (for desktop clients Google does not treat the secret as confidential; PKCE protects the
    flow), or, in a self-built copy, use Connections → *Choose Google client file…*, which saves it in the keychain.
 
-**Who can sign in.** `gmail.readonly` is a *restricted* scope. Until the app passes Google's verification
-(including a yearly third-party security assessment), only the test users added in step 2 can sign in (at most
-100), and Google ends their sign-in after 7 days. Calendar alone (`calendar.events`, a *sensitive* scope) needs a
-lighter review.
+**Who can sign in.** `gmail.readonly` is a *restricted* scope. Ora's Google app is published (In production)
+but **not verified**, because verification takes months and, for Gmail, a yearly third-party security
+assessment. So:
+
+- Any Google account can sign in, but Google first shows **"Google hasn't verified this app"**. Click
+  **Advanced** → **Go to Ora Tray (unsafe)** to continue, then allow the two permissions.
+- Google allows at most **100 users** in total until the app is verified.
+- Ora works fully without Google; paste or import covers email too.
+
+What Ora does with Google data: [PRIVACY.md](PRIVACY.md).
 
 ## Memory and CPU, measured
 
@@ -300,8 +306,8 @@ real relay folder, pairing including wrong codes).
   actions and the keychain behave differently per desktop environment (e.g. GNOME needs the AppIndicator
   extension for tray icons, and notification buttons depend on the notification daemon).
 - **Installers are unsigned.** Windows SmartScreen and macOS Gatekeeper will warn.
-- **Gmail is not verified by Google**, so only listed test users can sign in, and only for 7 days at a time
-  ([above](#connecting-google-once-by-whoever-builds-ora)). Gmail is polled every 30 s while Ora runs, not pushed.
+- **Gmail is not verified by Google**, so sign-in shows Google's "unverified app" warning and is limited to 100
+  users ([above](#connecting-google-once-by-whoever-builds-ora)). Gmail is polled every 30 s while Ora runs, not pushed.
 - **Telegram phone sign-in reads one-to-one chats only**, one message at a time (no earlier context in the chat),
   and starts from the moment of sign-in. It was tested against the library and with unit tests; a sign-in
   with a real account needs the app key from my.telegram.org. The bot fallback sees only what you forward to it.
