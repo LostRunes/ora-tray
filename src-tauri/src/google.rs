@@ -155,6 +155,22 @@ const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Ora</title>\
 
 /// Browser sign-in. Blocks until Google redirects back (or 5 minutes / Cancel).
 /// Returns the refresh token.
+/// The sign-in link of the sign-in in progress, so the user can open it in another browser (the
+/// one where the right Google account is signed in). It only works on this computer: Google sends
+/// the browser back to 127.0.0.1, where Ora is waiting.
+static LINK: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn current_link() -> String {
+    LINK.lock().unwrap().clone()
+}
+
+struct ClearLink;
+impl Drop for ClearLink {
+    fn drop(&mut self) {
+        LINK.lock().unwrap().clear();
+    }
+}
+
 pub fn sign_in(client: &ClientId) -> R<String> {
     if IN_PROGRESS.swap(true, Ordering::SeqCst) {
         return Err("A Google sign-in is already waiting in your browser. Finish it or press Cancel.".into());
@@ -169,11 +185,13 @@ pub fn sign_in(client: &ClientId) -> R<String> {
     let state = b64url(&random(16));
     let url = format!(
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}\
-         &code_challenge_method=S256&state={state}&access_type=offline&prompt=consent",
+         &code_challenge_method=S256&state={state}&access_type=offline&prompt=consent%20select_account",
         urlencode(&client.id),
         urlencode(&redirect),
         urlencode(SCOPES),
     );
+    *LINK.lock().unwrap() = url.clone();
+    let _clear = ClearLink;
     open_browser(&url)?;
 
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;

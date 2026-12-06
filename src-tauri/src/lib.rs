@@ -494,6 +494,14 @@ fn open_capture(app: AppHandle) {
     show_capture(&app);
 }
 
+/// The capture box grows downwards while its calendar is open.
+#[tauri::command]
+fn capture_resize(app: AppHandle, tall: bool) {
+    if let Some(w) = app.get_webview_window("capture") {
+        let _ = w.set_size(tauri::LogicalSize::new(600.0, if tall { 410.0 } else { 118.0 }));
+    }
+}
+
 // ---------------------------------------------------------------- notifications
 
 /// Called from a notification button (any thread): "done:<id>", "snooze:<id>" or "open".
@@ -920,9 +928,11 @@ pub fn run() {
             hide_window,
             open_main,
             open_capture,
+            capture_resize,
             connect::connections,
             connect::google_sign_in,
             connect::google_cancel,
+            connect::google_link,
             connect::google_import_client,
             connect::google_disconnect,
             connect::calendar_add,

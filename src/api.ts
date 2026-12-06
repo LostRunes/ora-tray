@@ -43,9 +43,11 @@ export const api = {
   hideWindow: () => call<void>("hide_window"),
   openMain: (view?: string) => call<void>("open_main", { view }),
   openCapture: () => call<void>("open_capture"),
+  captureResize: (tall: boolean) => call<void>("capture_resize", { tall }),
   connections: () => call<Connections>("connections"),
   googleSignIn: () => call<string>("google_sign_in"),
   googleCancel: () => call<void>("google_cancel"),
+  googleLink: () => call<string>("google_link"),
   googleImportClient: () => call<string>("google_import_client"),
   googleDisconnect: () => call<void>("google_disconnect"),
   calendarAdd: (id: string) => call<string>("calendar_add", { id }),
@@ -193,6 +195,7 @@ function mock(cmd: string, a: Record<string, any>): unknown {
     case "hide_window":
     case "open_main":
     case "open_capture":
+    case "capture_resize":
     case "set_setting":
     case "pair_cancel":
       return;

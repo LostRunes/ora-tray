@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, on } from "../api";
 import type { Connections } from "../types";
 import { when } from "./format";
+import PhoneInput from "./PhoneInput";
 
 export default function ConnectionsView({ notify, onImport }: { notify: (t: string) => void; onImport: () => void }) {
   const [c, setC] = useState<Connections | null>(null);
@@ -175,10 +176,33 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
             {g.error && <li className="err">{g.error}</li>}
           </ul>
         ) : waiting ? (
-          <p className="muted">
-            Finish signing in in your browser. Google will ask to let Ora read your mail and add calendar events. This page updates by
-            itself.
-          </p>
+          <div className="conn-setup">
+            <p className="muted">
+              Finish signing in in your browser. Google will ask to let Ora read your mail and add calendar events. This page updates
+              by itself.
+            </p>
+            <p className="muted">
+              Wrong account there? Pick <b>Use another account</b> on Google's page, or copy the link and open it in the browser where
+              the right account is signed in (on this computer).
+            </p>
+            <div>
+              <button
+                className="ghost"
+                onClick={async () => {
+                  try {
+                    const link = await api.googleLink();
+                    if (!link) return notify("The sign-in has ended. Click Sign in with Google again.");
+                    await navigator.clipboard.writeText(link);
+                    notify("Sign-in link copied. Paste it into the other browser's address bar.");
+                  } catch (e) {
+                    notify(String(e));
+                  }
+                }}
+              >
+                Copy sign-in link
+              </button>
+            </div>
+          </div>
         ) : g.configured ? (
           <p className="muted">
             Opens Google's sign-in page in your browser. Ora asks for two things: read your Gmail (read only) and add events to your
@@ -263,15 +287,8 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
             {step === "phone" && (
               <>
                 <div className="row-input">
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    placeholder="Phone number, like +91 98765 43210"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && phone.trim() && sendCode()}
-                  />
-                  <button disabled={!phone.trim() || tgBusy} onClick={sendCode}>
+                  <PhoneInput onChange={setPhone} onEnter={sendCode} />
+                  <button disabled={!phone || tgBusy} onClick={sendCode}>
                     {tgBusy ? "Sending…" : "Send code"}
                   </button>
                 </div>

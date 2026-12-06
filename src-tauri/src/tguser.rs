@@ -14,10 +14,11 @@
 
 use crate::{db, keychain, AppState, R};
 use grammers_client::client::{LoginToken, PasswordToken};
+use grammers_client::message::Message;
 use grammers_client::peer::Peer;
 use grammers_client::sender::{SenderPoolFatHandle, UpdatesConfiguration};
 use grammers_client::session::updates::UpdatesLike;
-use grammers_client::session::types::{DcOption, PeerId, PeerInfo, UpdateState, UpdatesState};
+use grammers_client::session::types::{DcOption, PeerId, PeerInfo, PeerKind, UpdateState, UpdatesState};
 use grammers_client::session::{BoxFuture, Session, SessionData};
 use grammers_client::update::Update;
 use grammers_client::{Client, InvocationError, SenderPool, SignInError};
@@ -40,6 +41,8 @@ const SERVICE_USER: i64 = 777000;
 const SAVE_EVERY: Duration = Duration::from_secs(60);
 /// How many people's chat keys to keep (needed to fill gaps after Ora was offline).
 const MAX_PEERS: usize = 3000;
+/// On start, how many recent chats to check for messages missed while Ora was closed.
+const BACKFILL_CHATS: usize = 25;
 
 // ---------------------------------------------------------------- app key (my.telegram.org)
 
@@ -510,62 +513,133 @@ pub fn wanted(kind_user: bool, bot: bool, service: bool, text: &str) -> bool {
     kind_user && !bot && !service && !text.trim().is_empty() && !text.starts_with('/')
 }
 
+/// Queues one message if it is in a one-to-one chat with a person (or Saved Messages).
+/// `peer` is the chat, when known. Returns the inbox id if it was new.
+fn queue(app: &AppHandle, me: &str, my_id: i64, peer: Option<&Peer>, m: &Message) -> Option<String> {
+    let pid = m.peer_id();
+    if pid.kind() != PeerKind::User {
+        return None;
+    }
+    let pid = pid.bare_id_unchecked();
+    let (name, bot, support, is_self) = match peer {
+        Some(Peer::User(u)) => (u.full_name(), u.is_bot(), u.support(), u.is_self() || pid == my_id),
+        Some(_) => return None,
+        None => (String::new(), false, false, pid == my_id),
+    };
+    if !wanted(true, bot, pid == SERVICE_USER || support, m.text()) {
+        return None;
+    }
+    let chat = if is_self {
+        String::new()
+    } else if name.trim().is_empty() {
+        "someone on Telegram".to_string()
+    } else {
+        name
+    };
+    let out = m.outgoing() || is_self;
+    let body = AccountMessage {
+        id: format!("tgu:{pid}:{}", m.id()),
+        sender: if out { me.to_string() } else { chat.clone() },
+        from_me: out,
+        text: m.text().to_string(),
+        sent_at: m.date().as_second() * 1000,
+        me: me.to_string(),
+        chat,
+        account: true,
+    };
+    let st = app.state::<AppState>();
+    let db = st.db.lock().unwrap();
+    let json = serde_json::to_string(&body).ok()?;
+    db.inbox_add(&body.id, "telegram", &json).ok()?.then_some(body.id)
+}
+
+/// Telegram often sends private messages to a user's other devices in a short form without the
+/// chat's details. Fetch the message again (one request) to learn who the chat is with.
+async fn refetch(client: &Client, m: &Message) -> Option<Message> {
+    let r = m.peer_ref().await.ok()??;
+    client.get_messages_by_id(r, &[m.id()]).await.ok()?.into_iter().next()?
+}
+
+/// On start: read the newest messages of recent one-to-one chats (since sign-in, at most the last
+/// 3 days), so nothing is lost while Ora was closed. Messages already seen are skipped.
+async fn backfill(app: &AppHandle, client: &Client, me: &str, my_id: i64) -> Result<(), InvocationError> {
+    let since = {
+        let st = app.state::<AppState>();
+        let db = st.db.lock().unwrap();
+        db.get_setting("tgu_since").ok().flatten().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0)
+    }
+    .max(db::now_ms() - 3 * 86_400_000);
+    let mut new = vec![];
+    let mut dialogs = client.iter_dialogs().limit(BACKFILL_CHATS);
+    while let Some(d) = dialogs.next().await? {
+        let peer = d.peer();
+        if !matches!(peer, Peer::User(_)) {
+            continue;
+        }
+        let Some(r) = peer.to_ref().await.ok().flatten() else { continue };
+        let mut msgs = client.iter_messages(r).limit(20);
+        while let Some(m) = msgs.next().await? {
+            if m.date().as_second() * 1000 < since {
+                break;
+            }
+            if let Some(id) = queue(app, me, my_id, Some(peer), &m) {
+                new.push(id);
+            }
+        }
+    }
+    if !new.is_empty() {
+        let _ = app.emit("inbox-new", new);
+    }
+    Ok(())
+}
+
 async fn listen(app: &AppHandle, gen: u64, c: Conn) -> Result<(), InvocationError> {
     let Conn { client, session, updates, .. } = c;
     let mut stream = client
         .stream_updates(updates, UpdatesConfiguration { catch_up: true })
         .await
         .map_err(|e| InvocationError::Io(std::io::Error::other(e.to_string())))?;
-    let me = {
+    // who "me" is, for the extractor and for Saved Messages
+    let user = client.get_me().await?;
+    let me = user.full_name();
+    let my_id = user.id().bare_id_unchecked();
+    {
         let st = app.state::<AppState>();
-        let db = st.db.lock().unwrap();
-        db.get_setting("tgu_me").ok().flatten().unwrap_or_default()
-    };
+        let _ = st.db.lock().unwrap().set_setting("tgu_me", &me);
+    }
     set_error(app, "");
+    if let Err(e) = backfill(app, &client, &me, my_id).await {
+        if is_signed_out(&e) {
+            return Err(e);
+        }
+    }
     let mut last_save = std::time::Instant::now();
     loop {
-        let next = tokio::time::timeout(Duration::from_secs(5), stream.next()).await;
+        // No timeout around next(): it is not safe to cancel half-way. Disconnect closes the
+        // connection instead, which ends next() with an error.
+        let next = stream.next().await;
         if GEN.load(Ordering::SeqCst) != gen {
             let _ = stream.sync_update_state().await;
             let _ = save(app, &session, false);
             return Ok(());
         }
+        let mut queued = false;
         match next {
-            Err(_) => {} // timeout: just check GEN / save
-            Ok(Err(e)) => {
+            Err(e) => {
                 let _ = save(app, &session, false);
                 return Err(e);
             }
-            Ok(Ok(Update::NewMessage(m))) => {
-                let Some(Peer::User(u)) = m.peer() else { continue };
-                let service = u.id().bare_id_unchecked() == SERVICE_USER || u.support();
-                if !wanted(true, u.is_bot(), service, m.text()) {
-                    continue;
-                }
-                let chat = if u.is_self() { String::new() } else { u.full_name() };
-                let out = m.outgoing() || u.is_self();
-                let body = AccountMessage {
-                    id: format!("tgu:{}:{}", u.id().bare_id_unchecked(), m.id()),
-                    sender: if out { me.clone() } else { chat.clone() },
-                    from_me: out,
-                    text: m.text().to_string(),
-                    sent_at: m.date().as_second() * 1000,
-                    me: me.clone(),
-                    chat,
-                    account: true,
-                };
-                let st = app.state::<AppState>();
-                let added = {
-                    let db = st.db.lock().unwrap();
-                    serde_json::to_string(&body).ok().and_then(|b| db.inbox_add(&body.id, "telegram", &b).ok()).unwrap_or(false)
-                };
-                if added {
-                    let _ = app.emit("inbox-new", vec![body.id.clone()]);
+            Ok(Update::NewMessage(m)) if m.peer_id().kind() == PeerKind::User => {
+                let fetched = if m.peer().is_none() { refetch(&client, &m).await } else { None };
+                let peer = m.peer().or_else(|| fetched.as_ref().and_then(|f| f.peer()));
+                if let Some(id) = queue(app, &me, my_id, peer, &m) {
+                    let _ = app.emit("inbox-new", vec![id]);
+                    queued = true;
                 }
             }
-            Ok(Ok(_)) => {}
+            Ok(_) => {}
         }
-        if last_save.elapsed() >= SAVE_EVERY {
+        if queued || last_save.elapsed() >= SAVE_EVERY {
             let _ = stream.sync_update_state().await;
             let _ = save(app, &session, false);
             last_save = std::time::Instant::now();

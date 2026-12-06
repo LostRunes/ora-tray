@@ -152,6 +152,12 @@ pub async fn google_sign_in(app: AppHandle) -> R<String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The link of the sign-in in progress ("" if none), for "Copy sign-in link".
+#[tauri::command]
+pub fn google_link() -> String {
+    google::current_link()
+}
+
 #[tauri::command]
 pub fn google_cancel() {
     google::CANCEL.store(true, Ordering::SeqCst);

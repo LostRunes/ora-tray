@@ -281,7 +281,7 @@ versions (recall 50% → 67%); it is run at temperature 0, but results can still
 on it. On real chats they will do worse. The AI row is the more honest guess of real-world quality.
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
-Tests: `npm test` (29 TypeScript tests: parser, extractor, importers, including an end-to-end score
+Tests: `npm test` (31 TypeScript tests: parser, extractor, importers, including an end-to-end score
 threshold) and `cargo test` (33 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
@@ -311,4 +311,6 @@ real relay folder, pairing including wrong codes).
 ## Credits
 
 Tauri, rusqlite + SQLCipher, RustCrypto (`chacha20poly1305`, `hkdf`, `hmac`, `sha2`), `x25519-dalek`, `keyring`,
-`tauri-winrt-notification`, `notify-rust`, React, Vite.
+`tauri-winrt-notification`, `notify-rust`, `grammers` (Telegram MTProto), `libphonenumber-js`, React, Vite.
+Country flags: [Twemoji](https://github.com/twitter/twemoji) (CC-BY 4.0), bundled through
+`country-flag-emoji-polyfill` because Windows has no flag emoji.
