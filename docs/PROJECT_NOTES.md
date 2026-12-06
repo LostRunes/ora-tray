@@ -223,7 +223,7 @@ Measured on the installed release build with `scripts/measure.ps1`: every 5 s fo
 
 ## 8. Tests
 
-- `npm test`: **32 TypeScript tests**: date parser, extractor, importers, inbox context, phone numbers,
+- `npm test`: **33 TypeScript tests**: date parser, extractor, importers, inbox context, phone numbers,
   calendar grid, and an end-to-end score threshold.
 - `cargo test`: **36 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
   pairing (including wrong codes), inbox queue, database migration, Gmail quote reading, Telegram session
