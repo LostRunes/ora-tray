@@ -801,3 +801,20 @@ fn reaches_telegram() {
         assert!(explain(&err).contains("app key"), "{err}");
     });
 }
+
+/// The app key built into this binary (repo secrets in CI) is accepted by Telegram: it asks for a
+/// code for a made-up number, so no code is sent to anyone. A bad key would fail with API_ID_INVALID.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn built_in_key_is_accepted() {
+    let key = built_in_key().expect("build with ORA_TG_API_ID and ORA_TG_API_HASH set");
+    tauri::async_runtime::block_on(async {
+        let c = connect(&key, Arc::new(OraSession::default()));
+        let r = tokio::time::timeout(Duration::from_secs(30), c.client.request_login_code("+15550000000", &key.hash)).await;
+        c.handle.quit();
+        if let Err(e) = r.expect("Telegram answered within 30 s") {
+            assert!(!explain(&e).contains("app key"), "Telegram refused the built-in key: {e}");
+        }
+    });
+}

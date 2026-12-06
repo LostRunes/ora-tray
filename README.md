@@ -17,7 +17,7 @@ SQLCipher for storage, the OS keychain for keys.
 - [Connections: Gmail, Google Calendar, Telegram](#connections-gmail-google-calendar-telegram)
 - [Memory and CPU, measured](#memory-and-cpu-measured)
 - [Test data and results](#test-data-and-results)
-- [Gaps, honestly](#gaps-honestly)
+- [Known gaps and limitations](#known-gaps-and-limitations)
 
 ## What it does
 
@@ -112,13 +112,19 @@ The script is safe to run again. Without winget, install Syncthing from syncthin
 
 ### Installers
 
+**Download:** [GitHub release v0.1.0](https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0) has the Windows `.exe` and `.msi`, the Linux `.deb` and
+`.AppImage`, and the macOS `.dmg` (Apple Silicon). Google and Telegram sign-in are built into all of them:
+users just click *Sign in with Google*, or type their phone number and the code Telegram sends.
+
+To build them yourself:
+
 | OS | How | Output |
 |---|---|---|
 | Windows 10/11 | `npm run desktop:build` (built and tested here) | `bundle/nsis/Ora Tray_0.1.0_x64-setup.exe`, `bundle/msi/Ora Tray_0.1.0_x64_en-US.msi` |
 | Linux | `npm run desktop:build` on Ubuntu 22.04+ (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`) or the CI workflow | `.deb`, `.AppImage` |
 | macOS | `npm run desktop:build` on a Mac, or the CI workflow | `.dmg` (unsigned: right-click → Open the first time) |
 
-`.github/workflows/build.yml` runs the tests and the extractor score on Ubuntu, then builds the installers on GitHub Actions and attaches them to the run: Windows and Linux on every push, macOS on tags or when started by hand. All three built green in [this run](https://github.com/LostRunes/ora-tray/actions/runs/47584172264) (`ora-tray-Windows`, `ora-tray-Linux` with the `.deb` and `.AppImage`, `ora-tray-macOS` with the `.dmg`). Pushing a `v*` tag also attaches them to a draft GitHub release.
+`.github/workflows/build.yml` runs the tests and the extractor score on Ubuntu, then builds the installers on GitHub Actions and attaches them to the run: Windows and Linux on every push, macOS on tags or when started by hand. All three built green in [this run](https://github.com/LostRunes/ora-tray/actions/runs/47584172264) (`ora-tray-Windows`, `ora-tray-Linux` with the `.deb` and `.AppImage`, `ora-tray-macOS` with the `.dmg`). Pushing a `v*` tag also attaches them to a GitHub release. The Google and Telegram app keys come from repository secrets (`ORA_GOOGLE_CLIENT_ID`, `ORA_GOOGLE_CLIENT_SECRET`, `ORA_TG_API_ID`, `ORA_TG_API_HASH`), never from files in the repository.
 
 ## Architecture
 
@@ -332,7 +338,7 @@ Tests: `npm test` (33 TypeScript tests: parser, extractor, importers, including 
 threshold) and `cargo test` (37 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
-## Gaps, honestly
+## Known gaps and limitations
 
 - **Sync between two physical laptops was not tested by hand.** Pairing and sync were tested between two
   profiles on one laptop through a OneDrive folder, and by automated tests through a real folder.

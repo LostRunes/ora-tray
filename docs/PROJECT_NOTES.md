@@ -1,11 +1,12 @@
-# Ora Tray: project notes for the review call
+# Ora Tray: project overview
 
 A one-place summary of what was built, how, and why, with the measured results and the future scope.
 The README is the user guide, [DESIGN.md](../DESIGN.md) is the security design, and
-[PARSER_LIMITS.md](PARSER_LIMITS.md) lists every known parser mistake. This file ties them together for a
-walkthrough.
+[PARSER_LIMITS.md](PARSER_LIMITS.md) lists every known parser mistake. This document ties them together.
 
 **Repository:** https://github.com/LostRunes/ora-tray
+
+**Download (Windows, Linux, macOS):** https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0
 
 ### Submission checklist
 
@@ -15,8 +16,8 @@ walkthrough.
 | How to build and run | README → *Build and run* (Node, Rust, Perl; `npm install`, `npm run desktop`, `npm run desktop:build`) |
 | Architecture in one diagram | README → *Architecture* (one diagram of the webview, the Rust core, the database, the keychain and the relay folder); also §2 below |
 | Sync and encryption design | README → *Encryption and sync*, and [DESIGN.md](../DESIGN.md) (threat model, keys, pairing protocol, merge rules); §3 and §7 below |
-| What is unfinished or broken | README → *Gaps, honestly*; §10 below; parser mistakes in [PARSER_LIMITS.md](PARSER_LIMITS.md) |
-| Installers or build steps for both platforms | README → *Installers*: Windows `.exe` and `.msi` built and tested here; Linux `.deb` / `.AppImage` and macOS `.dmg` built by GitHub Actions (all green), plus the build steps for each OS |
+| What is unfinished or broken | README → *Known gaps and limitations*; §10 below; parser mistakes in [PARSER_LIMITS.md](PARSER_LIMITS.md) |
+| Installers or build steps for both platforms | [GitHub release v0.1.0](https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0): Windows `.exe` and `.msi`, Linux `.deb` and `.AppImage`, macOS `.dmg`, all with Google and Telegram sign-in built in. Build steps for each OS in README → *Installers* |
 | Screen recording, 5 minutes or less | Sent separately |
 | Own test chat and emails, 40+ messages, with Hinglish | `testdata/`: a 43-line WhatsApp group chat export (English and Hinglish) and 9 `.eml` emails (one in Hinglish), 46 messages as the extractor reads them, with 24 hand-labelled promises in `testdata/expected.json`; scored in §5 |
 
@@ -32,7 +33,7 @@ Contents:
 9. [Decisions and trade-offs](#9-decisions-and-trade-offs)
 10. [Known gaps](#10-known-gaps)
 11. [Future scope](#11-future-scope)
-12. [Questions to expect, with short answers](#12-questions-to-expect-with-short-answers)
+12. [Frequently asked questions](#12-frequently-asked-questions)
 
 ---
 
@@ -195,10 +196,10 @@ with the same direction.
 promises ("kal ka standup main le lungi"), and often leaves the person empty in group chats. Its prompt went
 through two versions (recall 50% → 67%), at temperature 0.
 
-### How to read these numbers honestly
+### How to read these numbers
 
 - The same person wrote the test data and the rules, and tuned the rules on it. **On real chats the rules
-  will score lower.** The AI row is the more honest guess at real-world quality.
+  will score lower.** The AI row is a closer estimate of quality on unseen messages.
 - 46 messages is small. A real benchmark needs hundreds of messages written by other people.
 - Since then: live messages are read with their chat context (section 3). The score above is unchanged by
   that; new tests cover the reply-with-context cases.
@@ -252,7 +253,7 @@ Windows Task Manager on the development laptop, 7 Dec 2026, Ora running in the t
   calendar grid, and an end-to-end score threshold.
 - `cargo test`: **37 Rust tests**: encryption, every merge rule, clock skew, sync through a real folder,
   pairing (including wrong codes), inbox queue, database migration, Gmail quote reading, Telegram session
-  storage, and a live check that Ora reaches Telegram's servers (`--ignored`).
+  storage, plus live checks (`--ignored`) that Ora reaches Telegram's servers and that Telegram accepts the app key built into the installers.
 - `npm run eval`: the extractor score above.
 - CI (GitHub Actions): tests and eval on Ubuntu; Windows and Linux installers on every push; macOS on request.
   All three platforms built green.
@@ -284,17 +285,16 @@ Windows Task Manager on the development laptop, 7 Dec 2026, Ora running in the t
 
 ### WhatsApp live, like Telegram
 
-**Possible technically, not advisable.**
+**Evaluated; WhatsApp stays as import until WhatsApp offers an official way.**
 
-- **Telegram allows it, WhatsApp doesn't.** Telegram officially supports third-party clients with an app key.
-  WhatsApp has no such option for personal accounts; its official API is the **Business API**, which needs a
-  separate business number and cannot read personal chats.
-- **The unofficial route breaks WhatsApp's terms.** Libraries such as Baileys (JavaScript) or whatsmeow (Go)
-  copy WhatsApp Web's private protocol and link the app as a "linked device" by QR or pairing code. That is
-  against WhatsApp's Terms of Service, and Meta bans numbers that use it. **The user's own WhatsApp number
-  would be at risk.**
-- **It would add weight:** those libraries are not Rust, so Ora would have to bundle a Node or Go helper.
-- **Decision:** keep WhatsApp as export → import. Revisit only if WhatsApp ever offers an official way.
+- **Telegram supports it, WhatsApp does not yet.** Telegram officially supports third-party clients with an app
+  key. WhatsApp's official API is the **Business API**, which uses a separate business number and does not
+  cover personal chats.
+- **Protecting users' accounts.** Unofficial libraries (Baileys, whatsmeow) can link as a "linked device", but
+  WhatsApp's Terms of Service don't permit it for personal accounts, so Ora does not put users' numbers at risk.
+- **Keeping Ora light:** those libraries are not Rust, so they would also mean bundling a Node or Go helper.
+- **Ready when WhatsApp is:** the live-message pipeline (context, extractor, approval) is shared with Gmail
+  and Telegram, so an official WhatsApp API would plug into it directly.
 
 ### Smarter promise finding (towards an AI pipeline)
 
@@ -329,15 +329,16 @@ one-command evaluation, and a hosted-model extractor behind the same interface. 
 - **Push instead of polling** for Gmail (Gmail watch + Pub/Sub needs a server, so it conflicts with "no Ora
   server"; polling every 30 s is the trade-off).
 
-## 12. Questions to expect, with short answers
+## 12. Frequently asked questions
 
 - **"Why not just use an LLM?"** Speed (ms vs seconds), privacy (nothing leaves the device), cost (free), and it
   is explainable. The interface allows swapping in a model, and the eval compares both.
-- **"Your rules score 98% F1. Isn't that too good?"** Yes, and the README says so: the same person wrote the data
-  and the rules. The AI's 78% is the more honest real-world estimate.
+- **"How will the 98% F1 hold up on real chats?"** It will be lower: the rules were tuned on this data set.
+  The hosted model's 78% is a closer estimate for unseen messages, and the eval tooling is ready for a larger,
+  independent data set (section 11).
 - **"How does sync work without a server?"** Encrypted change files in a folder that any sync service carries;
   pairing by a typed code and six safety words (section 3).
 - **"What if two devices edit the same promise?"** Per-field-group merge with hybrid logical clocks; deletes win.
 - **"Where are the keys?"** Only in the OS keychain. No keychain, no start.
-- **"Can it read WhatsApp live?"** Not without breaking WhatsApp's terms (section 11).
+- **"Can it read WhatsApp live?"** Through import today; live as soon as WhatsApp offers an official way for personal accounts (section 11).
 - **"What does it cost to run?"** ~120 MB private memory, 0 % CPU idle.
