@@ -17,6 +17,7 @@ mod keychain;
 mod notify;
 mod sync;
 mod telegram;
+mod tguser;
 
 use db::{Commitment, CommitmentInput, Db, Person};
 use serde::Serialize;
@@ -927,6 +928,12 @@ pub fn run() {
             connect::calendar_add,
             connect::telegram_connect,
             connect::telegram_disconnect,
+            connect::tgu_send_code,
+            connect::tgu_code,
+            connect::tgu_password,
+            connect::tgu_cancel,
+            connect::tgu_disconnect,
+            connect::tgu_set_app_key,
             connect::inbox_list,
             connect::inbox_dismiss,
             connect::notify_found

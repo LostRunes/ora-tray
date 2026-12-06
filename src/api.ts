@@ -2,7 +2,7 @@
 // In a plain browser (npm run dev) a small in-memory mock stands in, so the UI can be
 // developed and screenshotted without the desktop shell.
 
-import type { Commitment, CommitmentInput, Connections, ImportFile, InboxItem, Info, PairStatus, Person, SyncReport } from "./types";
+import type { Commitment, CommitmentInput, Connections, ImportFile, InboxItem, Info, PairStatus, Person, SyncReport, TgSignIn } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -51,6 +51,12 @@ export const api = {
   calendarAdd: (id: string) => call<string>("calendar_add", { id }),
   telegramConnect: (token: string) => call<string>("telegram_connect", { token }),
   telegramDisconnect: () => call<void>("telegram_disconnect"),
+  tguSendCode: (phone: string) => call<void>("tgu_send_code", { phone }),
+  tguCode: (code: string) => call<TgSignIn>("tgu_code", { code }),
+  tguPassword: (password: string) => call<string>("tgu_password", { password }),
+  tguCancel: () => call<void>("tgu_cancel"),
+  tguDisconnect: () => call<void>("tgu_disconnect"),
+  tguSetAppKey: (apiId: string, apiHash: string) => call<void>("tgu_set_app_key", { apiId, apiHash }),
   inboxList: () => call<InboxItem[]>("inbox_list"),
   inboxDismiss: (ids: string[]) => call<number>("inbox_dismiss", { ids }),
   notifyFound: (title: string, body: string) => call<void>("notify_found", { title, body }),
@@ -105,6 +111,8 @@ let mockInbox: InboxItem[] = [
     body: { id: "tg:1:9", sender: "Yash Mehta", fromMe: false, text: "haan kal tak venue list bhej dunga", sentAt: now0 - 6 * 60_000, me: "Me" },
   },
 ];
+// Browser preview of the phone sign-in: any number works, code 12345, password "pass" if the code is 22222.
+let mockTg = { connected: false, account: "", since: null as number | null };
 const changedEvent = () => window.dispatchEvent(new CustomEvent("ora:data-changed"));
 
 function mock(cmd: string, a: Record<string, any>): unknown {
@@ -152,7 +160,25 @@ function mock(cmd: string, a: Record<string, any>): unknown {
       return {
         google: { configured: false, builtIn: false, connected: false, account: "", since: null, lastCheck: null, error: "" },
         telegram: { connected: false, bot: "", owner: "", claim: "", error: "" },
+        telegramAccount: { configured: true, builtIn: true, error: "", ...mockTg },
       } satisfies Connections;
+    case "tgu_send_code":
+      if (String(a.phone).replace(/\D/g, "").length < 7) throw "Type your full number with the country code, like +91 98765 43210.";
+      return;
+    case "tgu_code":
+      if (a.code === "22222") return { account: null, needsPassword: true, hint: "dog's name" };
+      if (a.code !== "12345") throw "That code is wrong. Check the latest message from Telegram.";
+      mockTg = { connected: true, account: "Smriti (@demo)", since: Date.now() };
+      return { account: mockTg.account, needsPassword: false, hint: "" };
+    case "tgu_password":
+      if (a.password !== "pass") throw "That password is wrong.";
+      mockTg = { connected: true, account: "Smriti (@demo)", since: Date.now() };
+      return mockTg.account;
+    case "tgu_disconnect":
+      mockTg = { connected: false, account: "", since: null };
+      return;
+    case "tgu_cancel":
+      return;
     case "inbox_list":
       return mockInbox;
     case "inbox_dismiss": {

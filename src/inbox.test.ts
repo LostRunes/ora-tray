@@ -36,3 +36,23 @@ test("inbox: a Gmail reply and a forwarded Hinglish Telegram message become cand
   assert.equal(e.direction, "i_owe");
   assert.equal(e.person, "Priya");
 });
+
+test("inbox: messages from the signed-in Telegram account, both ways", () => {
+  const theirs: InboxItem = {
+    id: "tgu:42:7", source: "telegram", at: sent,
+    body: { id: "tgu:42:7", sender: "Yash Mehta", chat: "Yash Mehta", account: true, fromMe: false, text: "I'll share the venue list tomorrow", sentAt: sent, me: "Smita Rao" },
+  };
+  const t = toChatMessage(theirs);
+  assert.equal(t.where, "Yash's Telegram message");
+  assert.equal(t.label, "Telegram chat with Yash Mehta");
+  const [a] = extractWithRules([t.msg], t.me);
+  assert.equal(a.direction, "owed_to_me");
+  assert.equal(a.person, "Yash");
+
+  const mine: InboxItem = { ...theirs, id: "tgu:42:8", body: { ...theirs.body, sender: "Smita Rao", fromMe: true, text: "I'll send the deck by Friday 5pm" } };
+  const m = toChatMessage(mine);
+  assert.equal(m.where, "your Telegram message to Yash");
+  const [b] = extractWithRules([m.msg], m.me);
+  assert.equal(b.direction, "i_owe");
+  assert.equal(new Date(b.dueAt!).getDay(), 5);
+});

@@ -73,6 +73,13 @@ jobs:
         if: matrix.enabled
       - name: Build installers
         if: matrix.enabled
+        # Optional app keys for "Sign in with Google" / Telegram phone sign-in. Without these repo
+        # secrets the build still works; users then set the keys up in Connections themselves.
+        env:
+          ORA_GOOGLE_CLIENT_ID: ${{ secrets.ORA_GOOGLE_CLIENT_ID }}
+          ORA_GOOGLE_CLIENT_SECRET: ${{ secrets.ORA_GOOGLE_CLIENT_SECRET }}
+          ORA_TG_API_ID: ${{ secrets.ORA_TG_API_ID }}
+          ORA_TG_API_HASH: ${{ secrets.ORA_TG_API_HASH }}
         run: npx tauri build
       - uses: actions/upload-artifact@v4
         if: matrix.enabled

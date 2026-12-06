@@ -1,5 +1,5 @@
-// Connections: Google (Gmail + Calendar) and a Telegram bot. WhatsApp has no API for personal
-// chats, so it stays an import.
+// Connections: Google (Gmail + Calendar) and Telegram (sign in with a phone number, or your own bot
+// for people who'd rather not). WhatsApp has no API for personal chats, so it stays an import.
 
 import { useCallback, useEffect, useState } from "react";
 import { api, on } from "../api";
@@ -13,6 +13,15 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const now = Date.now();
+  // Telegram phone sign-in
+  const [step, setStep] = useState<"phone" | "code" | "password">("phone");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [hint, setHint] = useState("");
+  const [tgBusy, setTgBusy] = useState(false);
+  const [apiId, setApiId] = useState("");
+  const [apiHash, setApiHash] = useState("");
 
   const load = useCallback(() => {
     api.connections().then(setC, (e) => notify(String(e)));
@@ -62,9 +71,59 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
     }
   };
 
+  const tg = async (work: () => Promise<void>) => {
+    setTgBusy(true);
+    try {
+      await work();
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setTgBusy(false);
+      load();
+    }
+  };
+  const signedIn = (account: string) => {
+    setStep("phone");
+    setCode("");
+    setPassword("");
+    notify(`Signed in to Telegram as ${account}`);
+  };
+  const sendCode = () =>
+    tg(async () => {
+      await api.tguSendCode(phone);
+      setCode("");
+      setStep("code");
+    });
+  const enterCode = () =>
+    tg(async () => {
+      const r = await api.tguCode(code);
+      if (r.needsPassword) {
+        setHint(r.hint);
+        setStep("password");
+      } else if (r.account) signedIn(r.account);
+    });
+  const enterPassword = () =>
+    tg(async () => {
+      signedIn(await api.tguPassword(password));
+    });
+  const restart = () => {
+    void api.tguCancel();
+    setStep("phone");
+    setCode("");
+    setPassword("");
+  };
+  const saveAppKey = () =>
+    tg(async () => {
+      await api.tguSetAppKey(apiId, apiHash);
+      setApiId("");
+      setApiHash("");
+      notify("Telegram sign-in is set up. Now type your phone number.");
+    });
+
   if (!c) return <section className="settings"><h1>Connections</h1></section>;
   const g = c.google;
   const t = c.telegram;
+  const ta = c.telegramAccount;
 
   return (
     <section className="settings connections">
@@ -151,19 +210,147 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
           <div>
             <b>Telegram</b>
             <small>
-              {t.connected
-                ? `Connected to @${t.bot}${t.owner ? `, used by ${t.owner}` : ""}`
-                : "Forward messages to your own Ora bot and Ora finds the promises in them."}
+              {ta.connected
+                ? `Signed in as ${ta.account || "your account"}`
+                : "Sign in with your phone number, like Telegram Desktop. Ora finds promises in your chats."}
             </small>
           </div>
           <span className="grow" />
-          {t.connected && (
-            <button className="ghost danger" onClick={() => api.telegramDisconnect().then(load, (e) => notify(String(e)))}>
-              Disconnect
+          {ta.connected && (
+            <button className="ghost danger" disabled={tgBusy} onClick={() => tg(() => api.tguDisconnect())}>
+              Sign out
             </button>
           )}
         </div>
 
+        {ta.connected ? (
+          <ul className="conn-facts">
+            <li>
+              <b>Reads</b> new messages in your one-to-one chats, the ones you get and the ones you send, from{" "}
+              {ta.since ? new Date(ta.since).toLocaleString() : "when you signed in"} on.
+            </li>
+            <li className="muted">
+              Never reads groups, channels, bots, secret chats or Telegram's login codes, and never sends anything. Ora shows up in
+              Telegram under Settings &gt; Devices, where you can also end it.
+            </li>
+            {ta.error && <li className="err">{ta.error}</li>}
+          </ul>
+        ) : !ta.configured ? (
+          <div className="conn-setup">
+            <p className="muted">
+              This copy of Ora has no Telegram sign-in set up yet. Whoever builds Ora does this once; after that, everyone just types
+              their phone number.
+            </p>
+            <ol className="steps">
+              <li>
+                Go to <b>my.telegram.org</b>, log in with your number and open <b>API development tools</b>.
+              </li>
+              <li>
+                Create an app (any name, platform Desktop) and copy its <b>api_id</b> and <b>api_hash</b> here.
+              </li>
+            </ol>
+            <div className="row-input">
+              <input placeholder="api_id" inputMode="numeric" value={apiId} onChange={(e) => setApiId(e.target.value)} />
+              <input type="password" placeholder="api_hash" value={apiHash} onChange={(e) => setApiHash(e.target.value)} />
+              <button disabled={!apiId.trim() || !apiHash.trim() || tgBusy} onClick={saveAppKey}>
+                Save
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="conn-setup">
+            {ta.error && <p className="err">{ta.error}</p>}
+            {step === "phone" && (
+              <>
+                <div className="row-input">
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder="Phone number, like +91 98765 43210"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && phone.trim() && sendCode()}
+                  />
+                  <button disabled={!phone.trim() || tgBusy} onClick={sendCode}>
+                    {tgBusy ? "Sending…" : "Send code"}
+                  </button>
+                </div>
+                <small className="muted">
+                  Ora reads new one-to-one chats on this computer (not groups, channels or bots) and never sends anything. The sign-in
+                  is kept in {keyStore}. There's no Ora server.
+                </small>
+              </>
+            )}
+            {step === "code" && (
+              <>
+                <p className="muted">
+                  Telegram sent a code to your Telegram app (a message from <b>Telegram</b>), or by SMS if you're not signed in
+                  anywhere else. Never share this code with anyone.
+                </p>
+                <div className="row-input">
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="Code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && code.trim() && enterCode()}
+                  />
+                  <button disabled={!code.trim() || tgBusy} onClick={enterCode}>
+                    {tgBusy ? "Signing in…" : "Sign in"}
+                  </button>
+                </div>
+                <small className="muted">
+                  <button className="link" onClick={sendCode} disabled={tgBusy}>
+                    Send a new code
+                  </button>{" "}
+                  ·{" "}
+                  <button className="link" onClick={restart}>
+                    Use a different number
+                  </button>
+                </small>
+              </>
+            )}
+            {step === "password" && (
+              <>
+                <p className="muted">
+                  Your account has two-step verification. Type your Telegram password{hint ? ` (hint: ${hint})` : ""}.
+                </p>
+                <div className="row-input">
+                  <input
+                    autoFocus
+                    type="password"
+                    placeholder="Telegram password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && password && enterPassword()}
+                  />
+                  <button disabled={!password || tgBusy} onClick={enterPassword}>
+                    {tgBusy ? "Checking…" : "Sign in"}
+                  </button>
+                </div>
+                <small className="muted">
+                  <button className="link" onClick={restart}>
+                    Start over
+                  </button>
+                </small>
+              </>
+            )}
+          </div>
+        )}
+
+        <details className="conn-more" open={t.connected || undefined}>
+          <summary>
+            {t.connected ? `Your Telegram bot: @${t.bot}${t.owner ? `, used by ${t.owner}` : ""}` : "Rather not sign in? Use your own bot instead"}
+          </summary>
+          {t.connected && (
+            <div>
+              <button className="ghost danger" onClick={() => api.telegramDisconnect().then(load, (e) => notify(String(e)))}>
+                Disconnect bot
+              </button>
+            </div>
+          )}
         {t.connected ? (
           <ul className="conn-facts">
             {!t.owner && t.claim && (
@@ -210,6 +397,7 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
             <small className="muted">The token is saved in {keyStore}. There's no Ora server: this computer talks to Telegram directly.</small>
           </>
         )}
+        </details>
       </div>
 
       {/* ---------------- WhatsApp */}

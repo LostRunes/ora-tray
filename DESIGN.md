@@ -24,6 +24,8 @@ This is the design of the part the assignment calls "the hard part". Code: `src-
 | Groq API key (optional) | text | user pastes it in Settings | OS keychain: `groq-api-key` | the optional AI extractor; never sent to the webview |
 | Google refresh token (optional) | text | "Sign in with Google" | OS keychain: `google-<profile>` | Gmail read-only + Calendar events; revoked at Google on Disconnect; never sent to the webview |
 | Google OAuth client (optional) | id + secret | built in at compile time, or the user picks Google Cloud's JSON | OS keychain: `google-oauth-client` (when not built in) | identifies the app to Google; for desktop apps the secret is not confidential, PKCE protects the flow |
+| Telegram account session (optional) | home data centre + 256-byte MTProto auth key, JSON | phone sign-in (number, code, cloud password) | OS keychain: `telegram-user-<profile>`; the rest of the session (own user, known one-to-one chats, update position) in the SQLCipher settings | Telegram MTProto; full account access, so never in a file, log or the webview. Sign out calls `auth.logOut` |
+| Telegram app key (optional) | api_id + api_hash | my.telegram.org, once per build | built in (`ORA_TG_API_ID/HASH`) or OS keychain: `telegram-api` | identifies the app to Telegram, not a user secret on its own |
 | Telegram bot token (optional) | text | user pastes it from @BotFather | OS keychain: `telegram-bot-<profile>` | Bot API long polling; never sent to the webview, and removed from network error text (it is part of the Bot API URL) |
 
 The OS keychain is Windows Credential Manager, the macOS Keychain, or the Secret Service (GNOME Keyring or KWallet) on
@@ -191,6 +193,7 @@ All opt-in, all from this device (still no Ora server). What leaves the device, 
 |---|---|---|---|
 | Gmail | `gmail.googleapis.com`, `oauth2.googleapis.com` | the access token | new messages (inbox + sent, after the connect time, not promotions/social), read-only |
 | Google Calendar | `www.googleapis.com/calendar` | one event per click on *Add to Google Calendar*: title, person, notes, due time | the event link |
+| Telegram account | Telegram's MTProto data centres | the session's encrypted requests (sign-in, `getState`/`getDifference`, a one-time list of up to 200 recent chats) | new messages and updates for the account; Ora keeps only one-to-one chats with people |
 | Telegram bot | `api.telegram.org` | the bot token (in the URL, as the Bot API requires), short replies to the owner ("Got it") | messages sent or forwarded to the bot |
 | Groq | `api.groq.com` | the messages being imported, only when the user picks the AI extractor | candidate promises |
 
@@ -200,14 +203,19 @@ All opt-in, all from this device (still no Ora server). What leaves the device, 
 - **Where messages wait.** New messages go into the `inbox` table in the SQLCipher database (local only, never
   synced), and are deleted once the user adds or skips what was found. A `seen` table (ids only, 60 days) stops
   one message from being queued twice.
+- **Telegram account sign-in.** The number, code and password go straight to Telegram (MTProto, encrypted to
+  Telegram's servers); Ora keeps none of them, only the resulting session. Messages from Telegram's service
+  account (777000, which sends login codes) are never queued. Telegram signing the session out (from another
+  device's Settings → Devices) is detected: Ora forgets the session and says why.
 - **Telegram ownership.** A bot can be messaged by anyone who finds its username. After Connect, Ora shows a
   6-digit code (and a `t.me/<bot>?start=<code>` link); only the account that sends that code becomes the owner,
   and messages from anyone else are answered with "This is someone's private Ora bot" and dropped.
 - **Threats these add.** Google and Telegram can read the message content they deliver (they already hold it).
-  A stolen refresh token or bot token reads new mail or bot messages until it is revoked; both are only in the
+  A stolen refresh token, Telegram session or bot token reads new mail or messages until it is revoked (the
+  Telegram session reads the whole account, which is why it gets the same protection as the database key); both are only in the
   OS keychain, so stealing them takes the same access as stealing the database key. Gmail access is limited to
   read-only by scope; Ora asks for no permission to send or delete.
 - **Limits.** Gmail is polled every 30 s while Ora runs (no push). `gmail.readonly` is a restricted scope, so an
-  unverified app allows only listed test users and re-asks every 7 days. A bot sees only what is sent to it;
-  reading all of a user's Telegram chats would need a full user sign-in (MTProto), which is not built.
+  unverified app allows only listed test users and re-asks every 7 days. The Telegram account sign-in reads
+  one-to-one chats only, from sign-in on; a bot sees only what is sent to it.
 

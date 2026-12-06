@@ -642,6 +642,11 @@ impl Db {
     }
 
     /// Drops queued messages of one source (on disconnect).
+    /// Drops queued messages whose id starts with `prefix` ("tg:" bot, "tgu:" account).
+    pub fn inbox_clear_prefix(&self, prefix: &str) -> R<()> {
+        self.conn.execute("DELETE FROM inbox WHERE substr(id, 1, length(?1)) = ?1", [prefix]).map(|_| ()).map_err(e)
+    }
+
     pub fn inbox_clear(&self, source: &str) -> R<()> {
         self.conn.execute("DELETE FROM inbox WHERE source = ?1", [source]).map(|_| ()).map_err(e)
     }

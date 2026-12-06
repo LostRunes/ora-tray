@@ -33,6 +33,16 @@ export function toChatMessage(item: InboxItem): { msg: ChatMessage; me: string[]
     };
   }
   const sender = b.sender ?? "";
+  if (b.account) {
+    // the user's own account: a one-to-one chat with `chat` ("" = Saved Messages)
+    const chat = b.chat ?? "";
+    return {
+      msg: { source: "telegram", ref: item.id, sender, sentAt: b.sentAt, text: b.text },
+      me: [b.me ?? ""],
+      label: chat ? `Telegram chat with ${chat}` : "Telegram, Saved Messages",
+      where: !chat ? "your Saved Messages" : b.fromMe ? `your Telegram message to ${firstName(chat)}` : `${firstName(chat)}'s Telegram message`,
+    };
+  }
   return {
     msg: { source: "telegram", ref: item.id, sender, sentAt: b.sentAt, text: b.text },
     me: [b.me ?? ""],
@@ -59,6 +69,8 @@ export async function loadSuggestions(): Promise<Suggestion[]> {
       const input = toInput(c, source, label);
       // my own mail with no name in it: the promise is to whoever it went to
       if (!input.person && item.source === "gmail" && item.body.fromMe) input.person = firstName((item.body.to ?? "").split(",")[0]);
+      // my own Telegram message in a chat: the promise is to the person I'm chatting with
+      if (!input.person && item.body.account && item.body.fromMe && item.body.chat) input.person = firstName(item.body.chat);
       return { c, input };
     });
     if (candidates.length) {

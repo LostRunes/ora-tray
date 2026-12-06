@@ -79,3 +79,11 @@ pub fn google_account(profile: &str) -> String {
 pub fn telegram_account(profile: &str) -> String {
     format!("telegram-bot-{profile}")
 }
+/// The Telegram app key (api_id:api_hash from my.telegram.org), when not built in.
+pub fn telegram_api_account() -> String {
+    "telegram-api".into()
+}
+/// The user's Telegram account session (home data centre + authorization key).
+pub fn telegram_user_account(profile: &str) -> String {
+    format!("telegram-user-{profile}")
+}

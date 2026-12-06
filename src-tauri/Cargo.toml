@@ -3,7 +3,7 @@ name = "ora-tray"
 version = "0.1.0"
 description = "Ora Tray: a tray app that remembers what you promised"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [lib]
 name = "ora_lib"
@@ -34,6 +34,10 @@ uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 # Only used by the optional AI extractor (Groq). Everything else works offline.
 ureq = { version = "2", features = ["json"] }
+# Optional Telegram account sign-in (MTProto). Session storage is Ora's own (keychain + encrypted DB).
+grammers-client = { version = "0.12", default-features = false }
+grammers-session = { version = "0.12", default-features = false, features = ["serde"] }
+tokio = { version = "1", features = ["time", "sync", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.7"

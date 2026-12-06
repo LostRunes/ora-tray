@@ -77,6 +77,14 @@ export interface Connections {
     error: string;
   };
   telegram: { connected: boolean; bot: string; owner: string; claim: string; error: string };
+  /** The user's own Telegram account, signed in with a phone number. */
+  telegramAccount: { configured: boolean; builtIn: boolean; connected: boolean; account: string; since: number | null; error: string };
+}
+
+export interface TgSignIn {
+  account: string | null;
+  needsPassword: boolean;
+  hint: string;
 }
 
 /** A Gmail message or a message sent to the Telegram bot, waiting to be checked for promises. */
@@ -86,7 +94,7 @@ export interface InboxItem {
   at: number;
   body: InboxBody;
 }
-/** Gmail fills from/to/subject; Telegram fills sender/me. */
+/** Gmail fills from/to/subject; Telegram fills sender/me (and chat/account for the phone sign-in). */
 export interface InboxBody {
   id: string;
   text: string;
@@ -97,6 +105,9 @@ export interface InboxBody {
   subject?: string;
   sender?: string;
   me?: string;
+  /** Telegram account: the other person in the one-to-one chat ("" = Saved Messages). */
+  chat?: string;
+  account?: boolean;
 }
 
 export interface ImportFile {

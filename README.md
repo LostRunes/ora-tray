@@ -34,7 +34,7 @@ SQLCipher for storage, the OS keychain for keys.
 | Installers for Windows + Linux/macOS | `npm run desktop:build` locally (Windows: NSIS `.exe` + `.msi`); GitHub Actions builds Linux (`.deb`, `.AppImage`) and macOS (`.dmg`), all three green, see [below](#installers) |
 | ≥ 40 test messages including Hinglish | `testdata/`: 43-line WhatsApp group chat + 9 emails, 24 hand-labelled promises |
 
-Other things it does: live **Gmail** and a **Telegram bot** that feed new messages to the same extractor,
+Other things it does: live **Gmail** and **Telegram** (sign in with your phone number, or your own bot) that feed new messages to the same extractor,
 **Add to Google Calendar**, Telegram chat-export import ([Connections](#connections-gmail-google-calendar-telegram)),
 full-text search, a People view with "delete everything about this person"
 (synced as deletions), "delete everything" (wipes the database and VACUUMs), start at login, and an
@@ -104,7 +104,7 @@ $env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
  │ sync.rs  seal/open blobs, sync round, pairing (X25519 + HKDF)          (key never leaves│
  │ notify.rs  WinRT toasts with buttons / notify-rust                      Rust)           │
  │ keychain.rs  OS keychain: db key, sync key, Groq key, Google + Telegram sign-ins        │
- │ connect.rs + google.rs + telegram.rs  Gmail poll, Calendar events, Telegram bot ──► inbox│
+ │ connect.rs + google.rs + tguser.rs + telegram.rs  Gmail, Calendar, Telegram ──► inbox     │
  └──────┬─────────────────────────┬──────────────────────────┬─────────────────────────────┘
         │                         │                          │
    ora.db (SQLCipher,        OS keychain               relay folder (ciphertext only)
@@ -168,8 +168,8 @@ connection sends and receives, and the threats it adds: [DESIGN.md §9](DESIGN.m
 ```
 Gmail (every 30 s) ─┐                                    ┌─ Extractor (same as import) ─┐
                     ├─► inbox table (SQLCipher) ─► panel ┤                              ├─► "Found in your messages"
-Telegram bot ───────┘   one row per new message          └─ notification if it found one┘    on Today: Add / Not a promise
-(long polling)
+Telegram ───────────┘   one row per new message          └─ notification if it found one┘    on Today: Add / Not a promise
+(account: pushed; bot: long polling)
 ```
 
 - **Google: "Sign in with Google".** OAuth 2.0 for desktop apps: PKCE plus a loopback redirect to
@@ -178,7 +178,17 @@ Telegram bot ───────┘   one row per new message          └─ 
   revokes it at Google. Ora reads mail received or sent **after** you connect (not promotions or social), strips
   quoted replies, and queues each message once. **Add to Google Calendar** (in a promise's ⋯ menu) creates a
   30-minute event at the due time with a popup 30 minutes before.
-- **Telegram: your own bot.** Each user makes a bot with @BotFather (2 minutes; the steps are in the app) and pastes
+- **Telegram: sign in with your phone number** (the main way, nothing to set up). The user types their number,
+  then the code Telegram sends to their Telegram app (or by SMS), and their cloud password if they have two-step
+  verification, the same as signing in to Telegram Desktop. Ora is then one of the account's devices (it shows
+  under Telegram Settings → Devices) and talks MTProto to Telegram directly through the
+  [grammers](https://github.com/Lonami/grammers) library. It reads **new messages in one-to-one chats, both
+  ways** (so it also catches what *you* promised), from the moment of sign-in. It skips groups, channels, bots and
+  Telegram's service account (which sends login codes), can't see secret chats (they never leave the phone), and
+  never sends anything. The session key (full account access) is kept only in the OS keychain; the rest of the
+  session (who you are, known chats, update position) is in the encrypted database. Messages that arrive while
+  Ora is closed are fetched when it starts. Sign out ends the session at Telegram too.
+- **Telegram: your own bot** (for people who'd rather not sign in). The user makes a bot with @BotFather (2 minutes; the steps are in the app) and pastes
   its token. Ora long-polls the Bot API from this device, then shows a 6-digit code (and a `t.me/<bot>?start=<code>`
   link); only whoever sends that code becomes the bot's user, so a stranger who finds the bot first can't take it
   over. Anyone else gets "This is someone's private Ora bot." Network errors never include the token (it is in
@@ -188,6 +198,15 @@ Telegram bot ───────┘   one row per new message          └─ 
 - **Telegram export.** Import → *Telegram export (result.json)*: Telegram Desktop → Export chat history →
   "Machine-readable JSON". It handles one chat or the full export.
 - **WhatsApp** has no API for personal chats, so it stays an import.
+
+### Connecting Telegram (once, by whoever builds Ora)
+
+Phone sign-in needs an app key, made once (users don't each make one):
+
+1. Log in at [my.telegram.org](https://my.telegram.org) → **API development tools** → create an app (any name,
+   platform Desktop).
+2. Either build with `ORA_TG_API_ID` and `ORA_TG_API_HASH` set (or as repo secrets of the same names for CI),
+   or paste the two values into Connections → Telegram in a self-built copy (they go to the OS keychain).
 
 ### Connecting Google (once, by whoever builds Ora)
 
@@ -262,8 +281,8 @@ versions (recall 50% → 67%); it is run at temperature 0, but results can still
 on it. On real chats they will do worse. The AI row is the more honest guess of real-world quality.
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
-Tests: `npm test` (28 TypeScript tests: parser, extractor, importers, including an end-to-end score
-threshold) and `cargo test` (29 Rust tests: encryption, every merge rule, clock skew, sync through a
+Tests: `npm test` (29 TypeScript tests: parser, extractor, importers, including an end-to-end score
+threshold) and `cargo test` (33 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
 ## Gaps, honestly
@@ -283,8 +302,9 @@ real relay folder, pairing including wrong codes).
 - **Installers are unsigned.** Windows SmartScreen and macOS Gatekeeper will warn.
 - **Gmail is not verified by Google**, so only listed test users can sign in, and only for 7 days at a time
   ([above](#connecting-google-once-by-whoever-builds-ora)). Gmail is polled every 30 s while Ora runs, not pushed.
-- **Telegram sees only what you forward to the bot.** Reading all chats would need a full user sign-in
-  (MTProto, phone number + code), which is not built.
+- **Telegram phone sign-in reads one-to-one chats only**, one message at a time (no earlier context in the chat),
+  and starts from the moment of sign-in. It was tested against the library and with unit tests; a sign-in
+  with a real account needs the app key from my.telegram.org. The bot fallback sees only what you forward to it.
 - **New messages are checked by the on-device rules only**, not the optional AI extractor.
 - **The full main window is a plain React page**, not designed beyond being usable.
 

@@ -1,4 +1,4 @@
-//! Connections: Google (Gmail + Calendar) and a Telegram bot.
+//! Connections: Google (Gmail + Calendar), a Telegram account (phone sign-in, see tguser.rs) and a Telegram bot.
 //!
 //! New messages are not turned into promises here. They go into the encrypted `inbox` table and
 //! the webview runs the same Extractor as the import screen on them (the tray panel's webview is
@@ -8,7 +8,7 @@
 //! Each poller is a thread that runs only while its connection is on. A generation counter stops
 //! an old thread after Disconnect (or a reconnect).
 
-use crate::{db, google, keychain, notify, read_text, telegram, AppState, R};
+use crate::{db, google, keychain, notify, read_text, telegram, tguser, AppState, R};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,9 +45,23 @@ pub struct TelegramStatus {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramAccountStatus {
+    /// An app key (api_id / api_hash) is available, so phone sign-in can work.
+    configured: bool,
+    built_in: bool,
+    connected: bool,
+    account: String,
+    since: Option<i64>,
+    error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Connections {
     google: GoogleStatus,
     telegram: TelegramStatus,
+    telegram_account: TelegramAccountStatus,
 }
 
 #[derive(Serialize)]
@@ -92,6 +106,15 @@ pub fn connections(state: State<AppState>) -> R<Connections> {
             owner: setting(&db, "telegram_owner"),
             claim: if tg_on && setting(&db, "telegram_owner_id").is_empty() { setting(&db, "telegram_claim") } else { String::new() },
             error: if tg_on { setting(&db, "telegram_error") } else { String::new() },
+        },
+        telegram_account: TelegramAccountStatus {
+            configured: tguser::api_key().is_some(),
+            built_in: tguser::api_key_built_in(),
+            connected: tguser::signed_in(&state.profile),
+            account: setting(&db, "tgu_account"),
+            since: num("tgu_since"),
+            // shown even when signed out: it says why ("Telegram signed Ora out ...")
+            error: setting(&db, "tgu_error"),
         },
     })
 }
@@ -305,7 +328,7 @@ pub fn telegram_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
     for k in ["telegram_bot", "telegram_owner", "telegram_owner_id", "telegram_offset", "telegram_error", "telegram_claim"] {
         db.set_setting(k, "")?;
     }
-    db.inbox_clear("telegram")?;
+    db.inbox_clear_prefix("tg:")?;
     drop(db);
     emit_status(&app);
     let _ = app.emit("inbox-new", Vec::<String>::new());
@@ -409,6 +432,51 @@ fn poll_telegram(app: &AppHandle, gen: u64) -> R<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- Telegram account (phone sign-in)
+
+/// Step 1: Telegram sends a code to the user's Telegram app (or by SMS).
+#[tauri::command]
+pub async fn tgu_send_code(phone: String) -> R<()> {
+    tguser::send_code(&phone).await
+}
+
+/// Step 2: the code. Signs in, or asks for the cloud password next.
+#[tauri::command]
+pub async fn tgu_code(app: AppHandle, code: String) -> R<tguser::SignInResult> {
+    let r = tguser::enter_code(&app, &code).await;
+    emit_status(&app);
+    r
+}
+
+/// Step 3 (only with two-step verification on).
+#[tauri::command]
+pub async fn tgu_password(app: AppHandle, password: String) -> R<String> {
+    let r = tguser::enter_password(&app, &password).await;
+    emit_status(&app);
+    r
+}
+
+#[tauri::command]
+pub async fn tgu_cancel() {
+    tguser::cancel().await;
+}
+
+#[tauri::command]
+pub async fn tgu_disconnect(app: AppHandle) -> R<()> {
+    tguser::sign_out(&app).await;
+    emit_status(&app);
+    let _ = app.emit("inbox-new", Vec::<String>::new());
+    Ok(())
+}
+
+/// For a self-built copy: the api_id / api_hash made at my.telegram.org.
+#[tauri::command]
+pub fn tgu_set_app_key(app: AppHandle, api_id: String, api_hash: String) -> R<()> {
+    tguser::save_api_key(&api_id, &api_hash)?;
+    emit_status(&app);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- inbox
 
 #[tauri::command]
@@ -443,5 +511,8 @@ pub fn start(app: &AppHandle) {
     }
     if secret(keychain::telegram_account(&profile)).is_some() {
         spawn_telegram(app.clone());
+    }
+    if tguser::signed_in(&profile) {
+        tguser::start(app);
     }
 }
