@@ -65,11 +65,12 @@ Linux also needs a Secret Service (GNOME Keyring or KWallet) running, because th
 
 ```powershell
 # second "device" next to the normal one (PowerShell)
-$env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
+$env:ORA_PROFILE = "device2"; & "$env:LOCALAPPDATA\Ora Tray\ora-tray.exe"
 ```
 
-1. Settings → choose the same **relay folder** on both (any folder; in real use a Syncthing/OneDrive/Dropbox
-   folder or a USB stick).
+1. Both profiles use the same default relay folder, so there is nothing to set. If you change it, change it on
+   both (Settings → *Relay folder*; it saves on Enter or when you leave the box, and *In use* shows the folder
+   pairing will use).
 2. On the first: **Show a code**. On the second: **Enter a code**, type it.
 3. Both screens show six safety words. If they match, press **They match** on the first.
 4. Edits now appear on the other device within 30 seconds (or press *Sync now* in the tray menu).

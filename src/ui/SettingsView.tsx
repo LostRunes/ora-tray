@@ -24,6 +24,19 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
   }, [load]);
   if (!info) return null;
   const s = Object.fromEntries(info.settings);
+  const relayDirty = relay.trim() !== (s.relay_dir ?? "").trim();
+  /** Saves a typed relay folder. Runs on Enter, when the box loses focus and before pairing,
+   *  so a pasted path can't be left unsaved (pairing would then use the old folder). */
+  const saveRelay = async (quiet = false) => {
+    if (!relayDirty) return;
+    try {
+      await api.setSetting("relay_dir", relay.trim());
+      if (!quiet) notify(relay.trim() ? `Relay folder saved: ${relay.trim()}` : "Relay folder reset to the default");
+      await load();
+    } catch (e) {
+      notify(String(e));
+    }
+  };
 
   const syncNow = async () => {
     try {
@@ -63,7 +76,7 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
         logical clock; a delete always wins. Details in DESIGN.md.
       </p>
       <SyncthingCard notify={notify} onChanged={load} />
-      <Pairing notify={notify} onPaired={load} />
+      <Pairing notify={notify} onPaired={load} relayDir={info.relayDir} beforePair={() => saveRelay(true)} />
       <div className="setting">
         <div>
           <b>Automatic sync</b>
@@ -111,18 +124,20 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
             </div>
           )}
           <div className="inline">
-            <input value={relay} placeholder={info.relayDir} onChange={(e) => setRelay(e.target.value)} />
-            <button
-              className="ghost sm"
-              onClick={async () => {
-                await api.setSetting("relay_dir", relay.trim());
-                notify("Relay folder saved");
-                load();
-              }}
-            >
-              Save
+            <input
+              value={relay}
+              placeholder={info.relayDir}
+              onChange={(e) => setRelay(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && saveRelay()}
+              onBlur={() => saveRelay()}
+            />
+            <button className={relayDirty ? "sm" : "ghost sm"} disabled={!relayDirty} onClick={() => saveRelay()}>
+              {relayDirty ? "Save" : "Saved"}
             </button>
           </div>
+          <small className="muted">
+            In use: <code>{info.relayDir}</code>
+          </small>
         </div>
       </div>
 
@@ -210,7 +225,11 @@ export default function SettingsView({ notify }: { notify: (t: string) => void }
   );
 }
 
-function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: () => void }) {
+function Pairing({
+  notify, onPaired, relayDir, beforePair,
+}: {
+  notify: (t: string) => void; onPaired: () => void; relayDir: string; beforePair: () => Promise<void>;
+}) {
   const [mode, setMode] = useState<"idle" | "invite" | "join">("idle");
   const [code, setCode] = useState("");
   const [typed, setTyped] = useState("");
@@ -266,13 +285,14 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
         <div className="row-btns">
           <button
             onClick={async () => {
+              await beforePair();
               setCode(await api.pairInvite());
               setMode("invite");
             }}
           >
             Show a code
           </button>
-          <button className="ghost" onClick={() => setMode("join")}>
+          <button className="ghost" onClick={async () => { await beforePair(); setMode("join"); }}>
             Enter a code
           </button>
         </div>
@@ -316,7 +336,10 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
                 {code}
               </code>
               <small>
-                Waiting for the other device… {status?.message ? `(${status.message})` : ""} Both devices must use the same relay folder.
+                Waiting for the other device… {status?.message ? `(${status.message})` : ""}
+              </small>
+              <small>
+                Both devices must use the same relay folder. This one uses <code>{relayDir}</code>
               </small>
               <div className="inline">
                 <button className="ghost sm" onClick={() => navigator.clipboard?.writeText(code).then(() => notify("Copied"))}>
@@ -341,6 +364,9 @@ function Pairing({ notify, onPaired }: { notify: (t: string) => void; onPaired: 
             <b>Check these words on the other device</b>
             <div className="words">{words}</div>
             <small>If they match there, confirm on that device. Waiting…</small>
+            <small>
+              Not showing on the other device? Both must use the same relay folder. This one uses <code>{relayDir}</code>
+            </small>
             <div className="inline">
               <button className="ghost sm" onClick={cancel}>
                 Cancel

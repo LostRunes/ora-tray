@@ -269,7 +269,14 @@ fn relay_dir(state: &AppState, db: &Db) -> PathBuf {
         .flatten()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| state.data_dir.parent().unwrap_or(&state.data_dir).join("ora-relay"))
+        .unwrap_or_else(|| default_relay(&state.data_dir, &state.profile))
+}
+
+/// Next to the app's data folder. A second profile on the same computer (whose data lives one
+/// level deeper, in `profile-<name>`) gets the same default, so two profiles pair with no setup.
+fn default_relay(data_dir: &std::path::Path, profile: &str) -> PathBuf {
+    let app_dir = if profile == "default" { data_dir } else { data_dir.parent().unwrap_or(data_dir) };
+    app_dir.parent().unwrap_or(app_dir).join("ora-relay")
 }
 
 #[tauri::command]
@@ -1018,4 +1025,18 @@ pub fn run() {
             api.prevent_exit();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_relay;
+    use std::path::Path;
+
+    #[test]
+    fn profiles_on_one_computer_share_the_default_relay() {
+        let app = Path::new("C:/Users/u/AppData/Roaming/ai.projectora.tray");
+        let main = default_relay(app, "default");
+        assert_eq!(main, Path::new("C:/Users/u/AppData/Roaming/ora-relay"));
+        assert_eq!(default_relay(&app.join("profile-device2"), "device2"), main);
+    }
 }
