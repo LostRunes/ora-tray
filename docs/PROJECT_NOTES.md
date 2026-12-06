@@ -79,6 +79,8 @@ devices, and reminds you before they are due.
 - The relay folder can be anything that keeps a folder in step between computers: **OneDrive, Google Drive,
   Dropbox, Syncthing, or a USB stick**. So it works between laptops on different networks; the sync service
   only ever carries ciphertext.
+- **Recommended: Syncthing** (free, open source, laptop to laptop, no cloud storage needed, works across
+  networks). `Ora-sync-setup.cmd` installs and configures it on Windows in one step per laptop.
 - **Pairing:** device A shows a code (`ORA1-<public key>-<6 digits>`); you type it on device B. Both derive a
   one-time key (X25519 + HKDF, salted with the digits), both screens show **six safety words**, you confirm they
   match, and A sends the shared sync key encrypted with the one-time key. The code itself never goes into the

@@ -73,6 +73,26 @@ $env:ORA_PROFILE = "device2"; & "C:\Program Files\Ora Tray\ora-tray.exe"
 3. Both screens show six safety words. If they match, press **They match** on the first.
 4. Edits now appear on the other device within 30 seconds (or press *Sync now* in the tray menu).
 
+**Sync two laptops, with no cloud storage: Syncthing.** Ora's relay is just a folder, so anything that keeps a
+folder the same on two computers works. When OneDrive or Google Drive is full (or you'd rather not use them),
+[Syncthing](https://syncthing.net) is the best fit: free, open source, copies files laptop to laptop with no
+cloud storage, and works across different networks (it uses public relays when it can't connect directly,
+which only ever carry encrypted data; Ora's files are encrypted again on top). Ora's files are tiny (about 1 KB
+per change).
+
+`Ora-sync-setup.cmd` (in the repo root) sets it up on Windows:
+
+1. **Laptop 1:** double-click `Ora-sync-setup.cmd`. It installs Syncthing with winget if needed, starts it in the
+   background and at every sign-in, creates and shares `C:\OraRelay`, and shows this laptop's Syncthing ID
+   (also copied to the clipboard).
+2. **Laptop 2:** run `Ora-sync-setup.cmd <laptop 1's ID>`. It does the same and connects to laptop 1, then
+   shows laptop 2's ID.
+3. **Laptop 1 again:** run `Ora-sync-setup.cmd <laptop 2's ID>` (or accept the "new device" prompt on
+   Syncthing's page, http://127.0.0.1:8384).
+4. **In Ora on both:** Settings → relay folder → `C:\OraRelay`, then pair as above.
+
+The script is safe to run again. Without winget, install Syncthing from syncthing.net and run the script.
+
 `--seed-demo=100` fills an empty profile with 100 sample promises (used for the measurements).
 `--remind-in=20` adds one promise whose reminder fires 20 seconds after start, to try the notification buttons.
 
