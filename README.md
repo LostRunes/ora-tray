@@ -287,8 +287,8 @@ versions (recall 50% → 67%); it is run at temperature 0, but results can still
 on it. On real chats they will do worse. The AI row is the more honest guess of real-world quality.
 Every known mistake is listed in [docs/PARSER_LIMITS.md](docs/PARSER_LIMITS.md).
 
-Tests: `npm test` (31 TypeScript tests: parser, extractor, importers, including an end-to-end score
-threshold) and `cargo test` (33 Rust tests: encryption, every merge rule, clock skew, sync through a
+Tests: `npm test` (32 TypeScript tests: parser, extractor, importers, including an end-to-end score
+threshold) and `cargo test` (34 Rust tests: encryption, every merge rule, clock skew, sync through a
 real relay folder, pairing including wrong codes).
 
 ## Gaps, honestly
@@ -308,9 +308,10 @@ real relay folder, pairing including wrong codes).
 - **Installers are unsigned.** Windows SmartScreen and macOS Gatekeeper will warn.
 - **Gmail is not verified by Google**, so sign-in shows Google's "unverified app" warning and is limited to 100
   users ([above](#connecting-google-once-by-whoever-builds-ora)). Gmail is polled every 30 s while Ora runs, not pushed.
-- **Telegram phone sign-in reads one-to-one chats only**, one message at a time (no earlier context in the chat),
-  and starts from the moment of sign-in. It was tested against the library and with unit tests; a sign-in
-  with a real account needs the app key from my.telegram.org. The bot fallback sees only what you forward to it.
+- **Telegram phone sign-in reads one-to-one chats only**, each new message together with the chat's previous 4
+  (from the last 2 days) as context; a Gmail reply is read with the message it quotes,
+  and starts from the moment of sign-in (on start it rereads up to 25 recent chats, at most 3 days back, to catch
+  what arrived while Ora was closed). The bot fallback sees only what you forward to it.
 - **New messages are checked by the on-device rules only**, not the optional AI extractor.
 - **The full main window is a plain React page**, not designed beyond being usable.
 

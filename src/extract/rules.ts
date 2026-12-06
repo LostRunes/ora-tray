@@ -83,6 +83,19 @@ export function extractWithRules(messages: ChatMessage[], me: string[]): Candida
   const byIndex = new Map<number, Found[]>();
   for (const p of found) byIndex.set(p.index, [...(byIndex.get(p.index) ?? []), p]);
   const answered = (f: Found) => [1, 2, 3].some((d) => (byIndex.get(f.index + d) ?? []).some((p) => answers(p, f)));
+  // "Sure, will do by Friday" says nothing about *what*: it takes the wording (and, if it has no
+  // date of its own, the date) of the request it answers.
+  for (const p of found) {
+    if (p.kind !== "promise" || contentWords(p.title).length > 0) continue;
+    const asked = [1, 2, 3]
+      .map((d) => (byIndex.get(p.index - d) ?? []).find((f) => f.kind === "request" && answers(p, f)))
+      .find(Boolean);
+    if (asked) {
+      p.title = asked.title;
+      p.dueAt ??= asked.dueAt;
+      p.person ||= asked.person;
+    }
+  }
   const kept = found.filter((f) => f.kind !== "request" || !answered(f));
   const seen = new Set<string>();
   return kept

@@ -7,7 +7,7 @@
 import { api } from "./api";
 import { toInput, type Candidate, type ChatMessage } from "./extract";
 import { firstName } from "./extract/types";
-import { ruleExtractor } from "./extract/rules";
+import { extractWithRules } from "./extract/rules";
 import type { CommitmentInput, InboxItem } from "./types";
 
 export interface Suggestion {
@@ -51,16 +51,37 @@ export function toChatMessage(item: InboxItem): { msg: ChatMessage; me: string[]
   };
 }
 
+/** The earlier messages that came with an item, as ChatMessages the extractor reads but never
+ * reports on (their refs end in "#c<n>"). */
+export function contextOf(item: InboxItem, me: string[]): ChatMessage[] {
+  const source = item.source === "gmail" ? "email" : "telegram";
+  return (item.body.context ?? []).map((c, i) => ({
+    source,
+    ref: `${item.id}#c${i}`,
+    sender: c.fromMe ? me[0] ?? "" : c.sender,
+    sentAt: c.sentAt,
+    text: c.text,
+  }));
+}
+
+/** Promises in one queued message, read together with the messages before it. */
+export function findIn(item: InboxItem): { found: Candidate[]; where: string; label: string } {
+  const { msg, me, label, where } = toChatMessage(item);
+  const found = extractWithRules([...contextOf(item, me), msg], me).filter((c) => c.ref === item.id);
+  return { found, where, label };
+}
+
 /** Finds promises in every queued message. Drops messages that have none (or only ones already added). */
 export async function loadSuggestions(): Promise<Suggestion[]> {
   const items = await api.inboxList();
   const out: Suggestion[] = [];
   const empty: string[] = [];
   for (const item of items) {
-    const { msg, me, label, where } = toChatMessage(item);
     let found: Candidate[] = [];
+    let where = "";
+    let label = "";
     try {
-      found = await ruleExtractor.extract([msg], me);
+      ({ found, where, label } = findIn(item));
     } catch {
       found = [];
     }

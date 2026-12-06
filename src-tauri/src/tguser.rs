@@ -12,6 +12,7 @@
 //! * The session key (full account access) lives only in the OS keychain. The rest of the session
 //!   state (who the user is, known chats, update position) is in the encrypted database.
 
+use crate::google::Earlier;
 use crate::{db, keychain, AppState, R};
 use grammers_client::client::{LoginToken, PasswordToken};
 use grammers_client::message::Message;
@@ -43,6 +44,8 @@ const SAVE_EVERY: Duration = Duration::from_secs(60);
 const MAX_PEERS: usize = 3000;
 /// On start, how many recent chats to check for messages missed while Ora was closed.
 const BACKFILL_CHATS: usize = 25;
+/// How many earlier messages of a chat go along with a new one, as context for the extractor.
+const CONTEXT: usize = 4;
 
 // ---------------------------------------------------------------- app key (my.telegram.org)
 
@@ -506,6 +509,9 @@ pub struct AccountMessage {
     /// The other person in the chat ("" for Saved Messages).
     pub chat: String,
     pub account: bool,
+    /// The chat's last few messages before this one (oldest first), read only as context.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<Earlier>,
 }
 
 /// Which messages Ora reads: one-to-one chats with people, plus Saved Messages as notes.
@@ -513,42 +519,78 @@ pub fn wanted(kind_user: bool, bot: bool, service: bool, text: &str) -> bool {
     kind_user && !bot && !service && !text.trim().is_empty() && !text.starts_with('/')
 }
 
-/// Queues one message if it is in a one-to-one chat with a person (or Saved Messages).
-/// `peer` is the chat, when known. Returns the inbox id if it was new.
-fn queue(app: &AppHandle, me: &str, my_id: i64, peer: Option<&Peer>, m: &Message) -> Option<String> {
+/// The chat a message is in, if Ora reads that chat (a person, or Saved Messages).
+struct Chat {
+    id: i64,
+    /// "" for Saved Messages
+    name: String,
+    is_self: bool,
+}
+
+fn chat_of(peer: Option<&Peer>, m: &Message, my_id: i64) -> Option<Chat> {
     let pid = m.peer_id();
     if pid.kind() != PeerKind::User {
         return None;
     }
-    let pid = pid.bare_id_unchecked();
+    let id = pid.bare_id_unchecked();
     let (name, bot, support, is_self) = match peer {
-        Some(Peer::User(u)) => (u.full_name(), u.is_bot(), u.support(), u.is_self() || pid == my_id),
+        Some(Peer::User(u)) => (u.full_name(), u.is_bot(), u.support(), u.is_self() || id == my_id),
         Some(_) => return None,
-        None => (String::new(), false, false, pid == my_id),
+        None => (String::new(), false, false, id == my_id),
     };
-    if !wanted(true, bot, pid == SERVICE_USER || support, m.text()) {
+    if bot || support || id == SERVICE_USER {
         return None;
     }
-    let chat = if is_self {
+    let name = if is_self {
         String::new()
     } else if name.trim().is_empty() {
         "someone on Telegram".to_string()
     } else {
         name
     };
-    let out = m.outgoing() || is_self;
+    Some(Chat { id, name, is_self })
+}
+
+/// Up to CONTEXT messages before `before` (newest first in `msgs`), from the last 2 days,
+/// returned oldest first.
+fn earlier(msgs: &[Message], chat: &Chat, me: &str, before: i64) -> Vec<Earlier> {
+    let mut out: Vec<Earlier> = msgs
+        .iter()
+        .filter(|m| !m.text().trim().is_empty())
+        .map(|m| (m, m.date().as_second() * 1000))
+        .filter(|(_, at)| *at <= before && before - at <= 2 * 86_400_000)
+        .take(CONTEXT)
+        .map(|(m, at)| {
+            let out = m.outgoing() || chat.is_self;
+            Earlier { sender: if out { me.to_string() } else { chat.name.clone() }, from_me: out, text: m.text().chars().take(1000).collect(), sent_at: at }
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
+/// Queues one message. Returns the inbox id if it was new.
+fn queue(app: &AppHandle, me: &str, chat: &Chat, m: &Message, context: Vec<Earlier>) -> Option<String> {
+    if !wanted(true, false, false, m.text()) {
+        return None;
+    }
+    let out = m.outgoing() || chat.is_self;
     let body = AccountMessage {
-        id: format!("tgu:{pid}:{}", m.id()),
-        sender: if out { me.to_string() } else { chat.clone() },
+        id: format!("tgu:{}:{}", chat.id, m.id()),
+        sender: if out { me.to_string() } else { chat.name.clone() },
         from_me: out,
         text: m.text().to_string(),
         sent_at: m.date().as_second() * 1000,
         me: me.to_string(),
-        chat,
+        chat: chat.name.clone(),
         account: true,
+        context,
     };
     let st = app.state::<AppState>();
     let db = st.db.lock().unwrap();
+    if db.was_seen(&body.id).unwrap_or(false) {
+        return None;
+    }
     let json = serde_json::to_string(&body).ok()?;
     db.inbox_add(&body.id, "telegram", &json).ok()?.then_some(body.id)
 }
@@ -558,6 +600,17 @@ fn queue(app: &AppHandle, me: &str, my_id: i64, peer: Option<&Peer>, m: &Message
 async fn refetch(client: &Client, m: &Message) -> Option<Message> {
     let r = m.peer_ref().await.ok()??;
     client.get_messages_by_id(r, &[m.id()]).await.ok()?.into_iter().next()?
+}
+
+/// The chat's last few messages before `m` (one request), for context.
+async fn fetch_earlier(client: &Client, m: &Message, chat: &Chat, me: &str) -> Vec<Earlier> {
+    let Ok(Some(r)) = m.peer_ref().await else { return vec![] };
+    let mut it = client.iter_messages(r).offset_id(m.id()).limit(CONTEXT);
+    let mut msgs = vec![];
+    while let Ok(Some(x)) = it.next().await {
+        msgs.push(x);
+    }
+    earlier(&msgs, chat, me, m.date().as_second() * 1000)
 }
 
 /// On start: read the newest messages of recent one-to-one chats (since sign-in, at most the last
@@ -577,12 +630,19 @@ async fn backfill(app: &AppHandle, client: &Client, me: &str, my_id: i64) -> Res
             continue;
         }
         let Some(r) = peer.to_ref().await.ok().flatten() else { continue };
-        let mut msgs = client.iter_messages(r).limit(20);
-        while let Some(m) = msgs.next().await? {
+        // newest first; a few extra older ones are the context of the oldest new message
+        let mut it = client.iter_messages(r).limit(20 + CONTEXT);
+        let mut msgs = vec![];
+        while let Some(m) = it.next().await? {
+            msgs.push(m);
+        }
+        for (i, m) in msgs.iter().enumerate() {
             if m.date().as_second() * 1000 < since {
                 break;
             }
-            if let Some(id) = queue(app, me, my_id, Some(peer), &m) {
+            let Some(chat) = chat_of(Some(peer), m, my_id) else { break };
+            let context = earlier(&msgs[i + 1..], &chat, me, m.date().as_second() * 1000);
+            if let Some(id) = queue(app, me, &chat, m, context) {
                 new.push(id);
             }
         }
@@ -629,12 +689,15 @@ async fn listen(app: &AppHandle, gen: u64, c: Conn) -> Result<(), InvocationErro
                 let _ = save(app, &session, false);
                 return Err(e);
             }
-            Ok(Update::NewMessage(m)) if m.peer_id().kind() == PeerKind::User => {
+            Ok(Update::NewMessage(m)) if m.peer_id().kind() == PeerKind::User && wanted(true, false, false, m.text()) => {
                 let fetched = if m.peer().is_none() { refetch(&client, &m).await } else { None };
                 let peer = m.peer().or_else(|| fetched.as_ref().and_then(|f| f.peer()));
-                if let Some(id) = queue(app, &me, my_id, peer, &m) {
-                    let _ = app.emit("inbox-new", vec![id]);
-                    queued = true;
+                if let Some(chat) = chat_of(peer, &m, my_id) {
+                    let context = fetch_earlier(&client, &m, &chat, &me).await;
+                    if let Some(id) = queue(app, &me, &chat, &m, context) {
+                        let _ = app.emit("inbox-new", vec![id]);
+                        queued = true;
+                    }
                 }
             }
             Ok(_) => {}

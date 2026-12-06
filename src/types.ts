@@ -108,6 +108,8 @@ export interface InboxBody {
   /** Telegram account: the other person in the one-to-one chat ("" = Saved Messages). */
   chat?: string;
   account?: boolean;
+  /** Earlier messages of the same conversation (oldest first), read only as context. */
+  context?: { sender: string; fromMe: boolean; text: string; sentAt: number }[];
 }
 
 export interface ImportFile {

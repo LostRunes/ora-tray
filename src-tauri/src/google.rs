@@ -275,6 +275,21 @@ pub struct Mail {
     pub text: String,
     pub sent_at: i64,
     pub from_me: bool,
+    /// The message this one replies to (from the quoted part), so "Sure, will do by Friday" can
+    /// be read together with the "Can you send the deck?" it answers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<Earlier>,
+}
+
+/// An earlier message in the same conversation, sent along as context for the extractor. It is
+/// only read, never turned into a promise of its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Earlier {
+    pub sender: String,
+    pub from_me: bool,
+    pub text: String,
+    pub sent_at: i64,
 }
 
 pub struct Google {
@@ -378,6 +393,10 @@ impl Google {
         let from = header("From");
         let me = self.me.clone().unwrap_or_default();
         let text = find_text(&v["payload"]).unwrap_or_else(|| v["snippet"].as_str().unwrap_or_default().to_string());
+        let sent_at = v["internalDate"].as_str().and_then(|s| s.parse().ok()).unwrap_or_else(crate::db::now_ms);
+        let context = quoted(&text, &me)
+            .map(|(sender, from_me, text)| vec![Earlier { sender, from_me, text, sent_at: sent_at - 1 }])
+            .unwrap_or_default();
         Ok(Mail {
             id: id.to_string(),
             from_me: !me.is_empty() && from.to_lowercase().contains(&me),
@@ -385,7 +404,8 @@ impl Google {
             to: header("To"),
             subject: header("Subject"),
             text: strip_quoted(&text),
-            sent_at: v["internalDate"].as_str().and_then(|s| s.parse().ok()).unwrap_or_else(crate::db::now_ms),
+            sent_at,
+            context,
         })
     }
 
@@ -485,9 +505,59 @@ pub fn strip_quoted(body: &str) -> String {
     out.join("\n").trim().chars().take(4000).collect()
 }
 
+/// The quoted message a reply answers: (author, written by me, text). Reads the usual
+/// "On <date>, <name> <email> wrote:" line and the "> " lines under it (one level only).
+pub fn quoted(body: &str, me: &str) -> Option<(String, bool, String)> {
+    let lines: Vec<&str> = body.lines().collect();
+    let at = lines.iter().position(|l| {
+        let t = l.trim();
+        t.starts_with("On ") && t.ends_with("wrote:")
+    })?;
+    let header = lines[at].trim().trim_start_matches("On ").trim_end_matches("wrote:").trim();
+    let email = header.split('<').nth(1).and_then(|s| s.split('>').next()).unwrap_or_default().to_lowercase();
+    let from_me = !me.is_empty() && email.contains(&me.to_lowercase());
+    let before_email = header.split('<').next().unwrap_or(header).trim();
+    // "Tue, Dec 2, 2026 at 5:00 PM Yash Mehta" or "Tue, 2 Dec 2026, Yash"
+    let after_time = ["AM ", "PM ", "am ", "pm "].iter().filter_map(|m| before_email.rfind(m).map(|i| i + m.len())).max();
+    let name = match after_time {
+        Some(i) => &before_email[i..],
+        None => before_email.rsplit(',').next().unwrap_or(before_email),
+    };
+    let name = name.trim().trim_matches('"').trim();
+    let sender = if name.is_empty() || name.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()) { email } else { name.to_string() };
+    let mut out = vec![];
+    for l in &lines[at + 1..] {
+        let Some(q) = l.trim_start().strip_prefix('>') else {
+            if out.is_empty() { continue } else { break }
+        };
+        let q = q.strip_prefix(' ').unwrap_or(q);
+        if q.starts_with('>') {
+            continue; // older messages further down the thread
+        }
+        if q.trim().starts_with("On ") && q.trim().ends_with("wrote:") {
+            break;
+        }
+        out.push(q);
+    }
+    let text: String = out.join("\n").trim().chars().take(1500).collect();
+    (!text.is_empty() && !sender.is_empty()).then_some((sender, from_me, text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_reply_becomes_context() {
+        let body = "Sure, will do by Friday.\n\nOn Tue, Dec 2, 2026 at 5:00 PM Yash Mehta <yash@example.com> wrote:\n> Can you send the deck to the client?\n> Thanks\n>\n> > On Mon, ... wrote:\n> > older stuff";
+        let (who, mine, text) = quoted(body, "me@example.com").unwrap();
+        assert_eq!(who, "Yash Mehta");
+        assert!(!mine);
+        assert_eq!(text, "Can you send the deck to the client?\nThanks");
+        let (who, mine, _) = quoted("ok\nOn Tue, 2 Dec 2026, Me Rao <ME@example.com> wrote:\n> I'll send it", "me@example.com").unwrap();
+        assert_eq!((who.as_str(), mine), ("Me Rao", true));
+        assert_eq!(quoted("no quote here", "me@example.com"), None);
+    }
 
     #[test]
     fn helpers() {
