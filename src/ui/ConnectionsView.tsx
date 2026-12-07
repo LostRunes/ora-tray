@@ -1,7 +1,7 @@
 // Connections: Google (Gmail + Calendar) and Telegram (sign in with a phone number, or your own bot
 // for people who'd rather not). WhatsApp has no API for personal chats, so it stays an import.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, on } from "../api";
 import type { Connections } from "../types";
 import { when } from "./format";
@@ -35,18 +35,49 @@ export default function ConnectionsView({ notify, onImport }: { notify: (t: stri
     return () => offs.forEach((f) => f());
   }, [load]);
 
+  const clickedAt = useRef(0);
   const signIn = async () => {
+    clickedAt.current = Date.now();
     setWaiting(true);
     try {
       const account = await api.googleSignIn();
       notify(`Connected to Google as ${account}`);
-    } catch (e) {
-      notify(String(e));
-    } finally {
       setWaiting(false);
+    } catch (e) {
+      // "superseded": a newer sign-in replaced this one and is still waiting; keep the waiting card
+      if (!String(e).includes("superseded")) {
+        notify(String(e));
+        setWaiting(false);
+      }
+    } finally {
       load();
     }
   };
+
+  // The sign-in waits in the background, so it outlives this screen. Coming back to Connections
+  // while one is waiting shows it again (with Cancel), and the card closes when it ends, however
+  // it ends.
+  useEffect(() => {
+    let alive = true;
+    const check = () =>
+      api.googleLink().then(
+        (link) => {
+          if (!alive) return;
+          // right after a click the link isn't set yet: don't close the card for that
+          if (!link && Date.now() - clickedAt.current < 4000) return;
+          setWaiting(!!link);
+          if (!link) load();
+        },
+        () => {},
+      );
+    check();
+    if (!waiting) return () => { alive = false; };
+    const t = setInterval(check, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [waiting, load]);
 
   const importClient = async () => {
     try {

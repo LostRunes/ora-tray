@@ -35,6 +35,10 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 pub static CANCEL: AtomicBool = AtomicBool::new(false);
 /// Only one browser sign-in at a time.
 static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+/// Set by a new sign-in to end the one still waiting.
+static SUPERSEDE: AtomicBool = AtomicBool::new(false);
+/// The error a replaced sign-in ends with; the Connections screen doesn't show it.
+pub const SUPERSEDED: &str = "superseded";
 
 struct Busy;
 impl Drop for Busy {
@@ -171,12 +175,25 @@ impl Drop for ClearLink {
     }
 }
 
-pub fn sign_in(client: &ClientId) -> R<String> {
-    if IN_PROGRESS.swap(true, Ordering::SeqCst) {
-        return Err("A Google sign-in is already waiting in your browser. Finish it or press Cancel.".into());
+/// Takes the one sign-in slot, ending a sign-in that is still waiting (it notices within 200 ms).
+fn claim() -> R<Busy> {
+    let asked = Instant::now();
+    while IN_PROGRESS.swap(true, Ordering::SeqCst) {
+        SUPERSEDE.store(true, Ordering::SeqCst);
+        if asked.elapsed() > Duration::from_secs(5) {
+            return Err("A Google sign-in is already waiting in your browser. Finish it or press Cancel.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
-    let _busy = Busy;
     CANCEL.store(false, Ordering::SeqCst);
+    SUPERSEDE.store(false, Ordering::SeqCst);
+    Ok(Busy)
+}
+
+pub fn sign_in(client: &ClientId) -> R<String> {
+    // A sign-in still waiting (its tab closed, or the Connections screen reopened) is replaced by
+    // this one rather than blocking it: the old one ends with SUPERSEDED, which the screen ignores.
+    let _busy = claim()?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{port}");
@@ -197,6 +214,9 @@ pub fn sign_in(client: &ClientId) -> R<String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let started = Instant::now();
     let code = loop {
+        if SUPERSEDE.load(Ordering::SeqCst) {
+            return Err(SUPERSEDED.into());
+        }
         if CANCEL.load(Ordering::SeqCst) {
             return Err("Sign-in cancelled".into());
         }
@@ -545,6 +565,26 @@ pub fn quoted(body: &str, me: &str) -> Option<(String, bool, String)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_new_sign_in_replaces_one_still_waiting() {
+        let first = claim().unwrap();
+        // the waiting sign-in's loop: ends when told to, like sign_in does
+        let waiter = std::thread::spawn(move || {
+            let _held = first;
+            let start = Instant::now();
+            while !SUPERSEDE.load(Ordering::SeqCst) {
+                assert!(start.elapsed() < Duration::from_secs(5), "never told to stop");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let second = claim().expect("the new sign-in takes over");
+        waiter.join().unwrap();
+        assert!(!SUPERSEDE.load(Ordering::SeqCst), "the new sign-in must not end itself");
+        drop(second);
+        assert!(!IN_PROGRESS.load(Ordering::SeqCst));
+    }
+
     use super::*;
 
     #[test]
