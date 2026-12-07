@@ -6,7 +6,7 @@ The README is the user guide, [DESIGN.md](../DESIGN.md) is the security design, 
 
 **Repository:** https://github.com/LostRunes/ora-tray
 
-**Download (Windows, Linux, macOS):** https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0
+**Download (Windows, Linux, macOS):** https://github.com/LostRunes/ora-tray/releases/latest
 
 ### Submission checklist
 
@@ -17,7 +17,7 @@ The README is the user guide, [DESIGN.md](../DESIGN.md) is the security design, 
 | Architecture in one diagram | README → *Architecture* (one diagram of the webview, the Rust core, the database, the keychain and the relay folder); also §2 below |
 | Sync and encryption design | README → *Encryption and sync*, and [DESIGN.md](../DESIGN.md) (threat model, keys, pairing protocol, merge rules); §3 and §7 below |
 | What is unfinished or broken | README → *Known gaps and limitations*; §10 below; parser mistakes in [PARSER_LIMITS.md](PARSER_LIMITS.md) |
-| Installers or build steps for both platforms | [GitHub release v0.1.0](https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0): Windows `.exe` and `.msi`, Linux `.deb` and `.AppImage`, macOS `.dmg`, all with Google and Telegram sign-in built in. Build steps for each OS in README → *Installers* |
+| Installers or build steps for both platforms | [Latest GitHub release](https://github.com/LostRunes/ora-tray/releases/latest) (v0.1.1): Windows `.exe` and `.msi`, Linux `.deb` and `.AppImage`, macOS `.dmg`, all with Google and Telegram sign-in built in. Build steps for each OS in README → *Installers* |
 | Screen recording, 5 minutes or less | Sent separately |
 | Own test chat and emails, 40+ messages, with Hinglish | `testdata/`: a 43-line WhatsApp group chat export (English and Hinglish) and 9 `.eml` emails (one in Hinglish), 46 messages as the extractor reads them, with 24 hand-labelled promises in `testdata/expected.json`; scored in §5 |
 

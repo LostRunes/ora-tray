@@ -112,7 +112,7 @@ The script is safe to run again. Without winget, install Syncthing from syncthin
 
 ### Installers
 
-**Download:** [GitHub release v0.1.0](https://github.com/LostRunes/ora-tray/releases/tag/v0.1.0) has the Windows `.exe` and `.msi`, the Linux `.deb` and
+**Download:** the [latest GitHub release](https://github.com/LostRunes/ora-tray/releases/latest) (v0.1.1) has the Windows `.exe` and `.msi`, the Linux `.deb` and
 `.AppImage`, and the macOS `.dmg` (Apple Silicon). Google and Telegram sign-in are built into all of them:
 users just click *Sign in with Google*, or type their phone number and the code Telegram sends.
 
@@ -120,7 +120,7 @@ To build them yourself:
 
 | OS | How | Output |
 |---|---|---|
-| Windows 10/11 | `npm run desktop:build` (built and tested here) | `bundle/nsis/Ora Tray_0.1.0_x64-setup.exe`, `bundle/msi/Ora Tray_0.1.0_x64_en-US.msi` |
+| Windows 10/11 | `npm run desktop:build` (built and tested here) | `bundle/nsis/Ora Tray_0.1.1_x64-setup.exe`, `bundle/msi/Ora Tray_0.1.1_x64_en-US.msi` |
 | Linux | `npm run desktop:build` on Ubuntu 22.04+ (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`) or the CI workflow | `.deb`, `.AppImage` |
 | macOS | `npm run desktop:build` on a Mac, or the CI workflow | `.dmg` (unsigned: right-click → Open the first time) |
 
